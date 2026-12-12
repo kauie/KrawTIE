@@ -311,3 +311,142 @@ details button {
 #lines article {
   cursor: pointer;
 }
+
+/* Reader home */
+header div {
+  letter-spacing: -1px;
+  font-weight: 900;
+}
+header div img {
+  width: 38px;
+  height: 38px;
+}
+#profile {
+  padding: 0 2px;
+  font-weight: 600;
+}
+#theme {
+  padding: 0;
+  font-family: system-ui;
+}
+#home h1 {
+  font-size: 19px;
+  letter-spacing: -0.45px;
+  margin: 0 0 10px;
+}
+#home > label {
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 50px;
+}
+#home > label select {
+  font-weight: 500;
+  width: 50%;
+  padding: 8px 10px;
+  font-size: 14px;
+  min-height: 41px;
+}
+.rail {
+  margin: 10px 0 18px;
+  box-shadow: 0 3px 0 var(--text);
+  border-radius: 16px;
+  aspect-ratio: 3.65;
+}
+.choices {
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 4px;
+  border-radius: 15px;
+  margin-bottom: 10px;
+}
+.choices button {
+  flex: 1 1 29%;
+  border: none;
+  background: transparent;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-radius: 11px;
+}
+#live {
+  background: #ffac82;
+  border: 2px solid #202330;
+  box-shadow: 0 3px #202330;
+  border-radius: 15px;
+  margin-top: 10px;
+  font-size: 17px;
+  font-weight: 750;
+}
+#live.running {
+  background: #ffc8b8;
+}
+#live.running svg {
+  display: none;
+}
+#live.running:before {
+  content: "";
+  height: 13px;
+  width: 13px;
+  background: #202330;
+  border-radius: 3px;
+}
+#intro {
+  margin: 13px 3px 16px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+#px {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 45px;
+  text-align: right;
+}
+#choose {
+  font-size: 15px;
+}
+#demo {
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+summary:after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin-right: 6px;
+}
+details[open] summary {
+  margin-bottom: 12px;
+}
+details[open] summary:after {
+  transform: rotate(225deg);
+}
+:focus-visible {
+  outline: 3px solid #dc623e;
+  outline-offset: 2px;
+}
+@media (max-width: 355px) {
+  main {
+    padding-inline: 13px;
+  }
+  #profile {
+    font-size: 12px;
+  }
+  header div {
+    font-size: 20px;
+  }
+  #home > label select {
+    width: 55%;
+  }
+}

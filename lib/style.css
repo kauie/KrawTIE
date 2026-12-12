@@ -410,3 +410,100 @@ input[type="checkbox"] {
 footer span {
   font-size: 12px;
 }
+
+.brand img {
+  width: 35px;
+  height: 35px;
+}
+.brand {
+  font-size: 23px;
+  letter-spacing: -1.15px;
+}
+.popup .rail {
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--ink);
+  margin: 12px 0 17px;
+}
+.popup .primary {
+  background: #ffac82;
+  border: 2px solid #202330;
+  color: #202330;
+  box-shadow: 0 3px #202330;
+  border-radius: 13px;
+  min-height: 47px;
+  font-weight: 700;
+}
+.popup .primary svg {
+  color: inherit;
+}
+.popup .primary:hover:not(:disabled) {
+  background: #ffb68f;
+  filter: none;
+}
+.popup .primary:active:not(:disabled) {
+  box-shadow: 0 1px #202330;
+  transform: translateY(2px);
+}
+.popup .tools {
+  margin-top: 13px;
+}
+.popup .tools button {
+  border-radius: 10px;
+}
+.popup .languages {
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.popup .languages select {
+  font-size: 14px;
+  font-weight: 600;
+}
+.popup .languages > svg {
+  color: var(--accent-text);
+}
+.popup .icon {
+  border-radius: 50%;
+  width: 35px;
+  height: 35px;
+}
+.popup .status {
+  padding: 3px 9px;
+  background: var(--wash);
+  border-radius: 20px;
+}
+.popup .status.active {
+  color: var(--text);
+}
+.popup .size output {
+  font-weight: 600;
+  color: var(--muted);
+}
+.popup .switches input {
+  appearance: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 20px;
+  background: var(--muted);
+  display: grid;
+  align-items: center;
+  padding: 3px;
+}
+.popup .switches input:before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.popup .switches input:checked {
+  background: #ffac82;
+}
+.popup .switches input:checked:before {
+  transform: translateX(12px);
+  background: #202330;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .popup .switches input:before {
+    transition: transform 0.15s ease;
+  }
+}

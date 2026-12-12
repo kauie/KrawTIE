@@ -26,7 +26,7 @@
         <div class="rail">
           <span>Almost<br />there!</span>
         </div>
-        <h1>Translate screen</h1>
+        <h1>Translate from</h1>
         <div class="choices" role="group" aria-label="Original language">
           <button data-lang="auto" aria-pressed="true">Auto-detect</button
           ><button data-lang="ko">Korean</button
@@ -45,27 +45,55 @@
             id="px"
           ></output
         ></label>
-        <label
-          >Reading profile<select id="profileName">
-            <option>Default</option>
-            <option>Brave</option>
-            <option>Chrome</option>
-          </select></label
-        >
-        <button class="main" id="live">Start live translation</button>
+
+        <button class="main" id="live">
+          <svg
+            width="21"
+            height="21"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path
+              d="M8 3H4q-1 0-1 1v4m13-5h4q1 0 1 1v4M3 16v4q0 1 1 1h4m8 0h4q1 0 1-1v-4M8 9h8m-8 4h8m-8 4h4"
+            /></svg
+          ><span id="liveLabel">Start live translation</span>
+        </button>
         <p id="intro">
           Translate as you scroll in apps that allow screen sharing and
           overlays.
         </p>
-        <div class="or"><span>Or read a screenshot</span></div>
-        <button id="choose">Open images or chapter</button>
-        <p>
-          You can also share a screenshot to KrawTIE from your phone’s share
-          menu.
-        </p>
+
+        <button id="choose">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <circle cx="9" cy="9" r="1.5" />
+            <path d="M4 18l5-5 3 3 4-5 5 5" /></svg
+          >Open images or chapter
+        </button>
+
         <button class="link" id="demo">Try a sample panel</button>
         <details>
           <summary>Reading settings</summary>
+          <label
+            >Reading profile<select id="profileName">
+              <option>Default</option>
+              <option>Brave</option>
+              <option>Chrome</option>
+            </select></label
+          >
+          <p>Each profile saves its own reading settings.</p>
           <label
             >Dialogue font<select id="font">
               <option value="classic">Classic</option>
@@ -97,10 +125,6 @@
               <option value="8">8 seconds</option>
             </select></label
           >
-          <p>
-            Pick a profile before sharing. Each saves its own settings. Android
-            keeps your active app private.
-          </p>
         </details>
         <details>
           <summary>Languages</summary>

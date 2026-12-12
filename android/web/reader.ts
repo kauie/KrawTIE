@@ -24,7 +24,8 @@ function tell(s: string) {
 }
 function liveState(api: number, active: boolean) {
   $("live").hidden = false;
-  $("live").textContent = active
+  $("live").classList.toggle("running", active);
+  $("liveLabel").textContent = active
     ? "Stop live translation"
     : "Start live translation";
   $("live").onclick = async () => {
@@ -33,13 +34,18 @@ function liveState(api: number, active: boolean) {
       return;
     }
     await release();
-    native?.start(JSON.stringify(prefs));
+    native?.start(
+      JSON.stringify({
+        ...prefs,
+        darkTheme: document.documentElement.dataset.theme === "dark",
+      }),
+    );
   };
   $("intro").textContent = active
     ? "Screen sharing is active. Tap Stop to end sharing."
     : api >= 34
       ? "Choose One app if available, then pick your reader. Sharing the entire screen includes notifications and other apps."
-      : "Android shares your entire screen, including notifications and other apps. Open your reader after sharing starts. Tap the floating K to stop.";
+      : "Android shares your entire screen, including notifications. Tap the floating K to stop.";
 }
 function toggle() {
   $("overlay").hidden = !show;

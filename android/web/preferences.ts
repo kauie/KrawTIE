@@ -250,6 +250,10 @@ export function setup() {
   $("issue").onclick = () => bridge?.issue();
   const theme = (v: string) => {
     document.documentElement.dataset.theme = v;
+    $("theme").setAttribute(
+      "aria-label",
+      v === "dark" ? "Use light mode" : "Use dark mode",
+    );
     $("theme").textContent = v === "dark" ? "☀" : "☾";
   };
   theme(

@@ -20,7 +20,7 @@ public final class Live extends Service {
   VirtualDisplay display;
   ImageReader frames;
   Reader reader;
-  Button stop;
+  ImageButton stop;
   JSONObject settings;
   LinearLayout menu;
   View selector;
@@ -29,9 +29,25 @@ public final class Live extends Service {
   String mode;
   int fontSize;
   void closeMenu(){if(menu!=null&&menu.isAttachedToWindow()){windows.removeView(menu);reset();}menu=null;}
+  void updateBubble(){
+    stop.setImageResource(paused?R.drawable.resume:R.drawable.icon);
+    stop.setContentDescription(paused?"KrawTIE paused. Open controls":"KrawTIE controls");
+  }
+  int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+  android.graphics.drawable.GradientDrawable panel(int color,int radius){
+    android.graphics.drawable.GradientDrawable box=new android.graphics.drawable.GradientDrawable();
+    box.setColor(color);box.setCornerRadius(dp(radius));return box;
+  }
   void option(String label,Runnable action){
     Button b=new Button(this);b.setAllCaps(false);b.setText(label);
-    b.setOnClickListener(v->{closeMenu();action.run();});menu.addView(b);
+    boolean dark=settings.optBoolean("darkTheme"),end=label.equals("Stop KrawTIE");
+    b.setTextColor(end?0xff202330:dark?0xfffaf7f2:0xff202330);
+    b.setTextSize(16);b.setTypeface(Typeface.DEFAULT_BOLD);
+    b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);b.setPadding(dp(16),0,dp(16),0);
+    b.setBackground(new android.graphics.drawable.RippleDrawable(
+      android.content.res.ColorStateList.valueOf(0x33838da0),
+      panel(end?0xffffb28b:dark?0xff232835:0xfffffcf7,12),null));
+    b.setOnClickListener(v->{closeMenu();action.run();});menu.addView(b,-1,dp(48));
   }
   void select(){
     if(selector!=null)return;
@@ -47,7 +63,7 @@ public final class Live extends Service {
       FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dx,dy);lp.leftMargin=x;lp.topMargin=y;box.setLayoutParams(lp);
       if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){
         try{if(dx>20&&dy>20&&e.getAction()==MotionEvent.ACTION_UP)settings.put("crop",new JSONObject().put("x",(double)x/v.getWidth()).put("y",(double)y/v.getHeight()).put("w",(double)dx/v.getWidth()).put("h",(double)dy/v.getHeight()));else settings.remove("crop");}catch(Exception ignored){}
-        windows.removeView(v);selector=null;paused=false;stop.setText("K");reset();
+        windows.removeView(v);selector=null;paused=false;updateBubble();reset();
       }return true;
     });
     windows.addView(target,new WindowManager.LayoutParams(-1,-1,2038,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT));
@@ -55,17 +71,19 @@ public final class Live extends Service {
   }
   void controls(){
     if(menu!=null){closeMenu();return;}
-    menu=new LinearLayout(this);menu.setOrientation(LinearLayout.VERTICAL);menu.setBackgroundColor(Color.WHITE);
-    option(paused?"Resume":"Pause",()->{paused=!paused;reset();stop.setText(paused?"▶":"K");});
+    menu=new LinearLayout(this);menu.setOrientation(LinearLayout.VERTICAL);menu.setBackground(panel(settings.optBoolean("darkTheme")?0xff232835:0xfffffcf7,20));
+    menu.setPadding(dp(8),dp(8),dp(8),dp(8));
+    menu.setElevation(dp(6));
+    option(paused?"Resume":"Pause",()->{paused=!paused;reset();updateBubble();});
     option(original?"Show translations":"Show original",()->{original=!original;layer.setVisibility(original?View.GONE:View.VISIBLE);});
-    option("Retry",()->{paused=false;stop.setText("K");retry=true;reset();});
+    option("Retry",()->{paused=false;updateBubble();retry=true;reset();});
     option("Select area",this::select);
     option(mode.equals("fast")?"Maximum speed":mode.equals("eco")?"Battery saver":"Adaptive",()->{
       mode=mode.equals("fast")?"eco":mode.equals("eco")?"adaptive":"fast";
       Toast.makeText(this,mode.equals("fast")?"Maximum speed":mode.equals("eco")?"Battery saver":"Adaptive",Toast.LENGTH_SHORT).show();
     });
     option("Stop KrawTIE",this::stopSelf);
-    WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,2038,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
+    WindowManager.LayoutParams p=new WindowManager.LayoutParams(Math.min(dp(244),bounds.width()-dp(32)),-2,2038,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
     windows.addView(menu,p);
   }
   void floating(){
@@ -74,8 +92,11 @@ public final class Live extends Service {
     p.gravity=Gravity.TOP|Gravity.LEFT;
     SharedPreferences pos=getSharedPreferences("position",0);
     p.x=pos.getInt("x",0);p.y=pos.getInt("y",160);
-    stop=new Button(this);stop.setText("K");stop.setContentDescription("KrawTIE controls");stop.setTextColor(Color.BLACK);
-    android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xffffac88);bg.setShape(1);stop.setBackground(bg);
+    stop=new ImageButton(this);
+    stop.setPadding(0,0,0,0);
+    stop.setBackground(null);
+    stop.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    updateBubble();
     float alpha=settings.optInt("opacity",90)/100f;
     int fade=settings.optInt("fade",3);
     Runnable dim=()->stop.setAlpha(alpha*.5f);stop.setAlpha(alpha);
@@ -121,7 +142,7 @@ public final class Live extends Service {
     NotificationManager nm=getSystemService(NotificationManager.class);
     nm.createNotificationChannel(new NotificationChannel("live","Live reader",NotificationManager.IMPORTANCE_LOW));
     PendingIntent end=PendingIntent.getService(this,1,new Intent(this,Live.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
-    startForeground(1,new Notification.Builder(this,"live").setSmallIcon(R.drawable.icon).setContentTitle("KrawTIE is translating your shared screen").setContentText("Tap to stop sharing").setOngoing(true).setContentIntent(end).build());
+    startForeground(1,new Notification.Builder(this,"live").setSmallIcon(R.drawable.notice).setContentTitle("KrawTIE is translating your shared screen").setContentText("Tap to stop sharing").setOngoing(true).setContentIntent(end).build());
     try{
       running=true;
       registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
