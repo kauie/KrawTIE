@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 720 230">
+<defs>
+<pattern id="dots" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(24)"><circle cx="3" cy="3" r="1.25" fill="#21242a"/></pattern>
+<pattern id="stripes" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(38)"><path d="M0 0v5" stroke="#171d25" stroke-width="2"/></pattern>
+<path id="tree" d="M0 0l-5 22 3-2-9 20 6-2-12 22 9-2-14 22 8-3-13 24 25-6v15h5V95l24 6-13-24 8 4L8 57l10 4L6 39l6 2-9-22 3 3Z"/>
+<g id="car"><rect x="0" y="0" width="114" height="32" rx="4" fill="#fff9ea" stroke="#171d25" stroke-width="3"/><path d="M2 25h110" stroke="#fb5134" stroke-width="5"/><path d="M6 -1v-4h22v4m58 0v-4h20v4M9 34h16m64 0h16" stroke="#171d25" stroke-width="4"/><path d="M7 6h12v14H7zm16 0h12v14H23zm16 0h12v14H39zm24 0h12v14H63zm16 0h12v14H79zm16 0h12v14H95z"/><path d="M55 4v26" stroke="#171d25" stroke-width="2"/></g>
+</defs>
+<rect width="720" height="230" fill="#fff6df"/><rect width="720" height="230" fill="url(#dots)" opacity=".25"/>
+<circle cx="482" cy="100" r="85" fill="#ff5738"/><circle cx="482" cy="100" r="85" fill="url(#dots)" opacity=".15"/>
+<path fill="#fff9ed" d="M0 60l86-9-24-6 94-4-14 8 113 4-80 6 12 6zm334 20 78-7-23-4 72-2-24 7 93 3zm158-39 64-5-20-6 140-11 44 13-168 12zM360 94l161-6-25 6z"/>
+<path d="M0 103 89 78l28 8 37-12 34 22 25-1 55 22 92-42 26 17 34 16 31 6 65-24 35 3 40-21 14 6 73-25 42 3v175H0" fill="#c0bdb3"/>
+<path d="M0 116l126-30 165 50 35-27 23 3 33-14 55 38 60-11 86-31 24 4 83-37 30-5v175H0" fill="url(#stripes)"/>
+<path d="M0 125l80-8 140 50 350-37 150-52v152H0" fill="#fffaeb"/>
+<g fill="#171d25"><path d="M0 72l69 18 83 44 83 6 98 62 56 16 60 2 126-61 34-38 65-25 46-39v173H0"/>
+<path d="M0 181h720v12H0zM310 190h15v40h-15zm135 0h15v40h-15z"/><path d="M325 218l35-26 30 31 31-31 24 22m-120-22 35 31 30-31 31 31 24-31" fill="none" stroke="#171d25" stroke-width="4"/>
+<use xlink:href="#car" x="214" y="145"/><use xlink:href="#car" x="330" y="145"/><use xlink:href="#car" x="446" y="145"/>
+<path d="M565 145h21q7 0 10 8l5 21v3h-36z" fill="#fff7eb" stroke="#171d25" stroke-width="3"/><path d="M576 150h17l3 14h-20z"/>
+<use xlink:href="#tree" x="25" y="23"/><use xlink:href="#tree" x="68" y="50"/><use xlink:href="#tree" x="102" y="30"/><use xlink:href="#tree" x="141" y="64"/><use xlink:href="#tree" x="179" y="84"/><use xlink:href="#tree" x="212" y="114"/>
+<use xlink:href="#tree" x="612" y="89"/><use xlink:href="#tree" x="646" y="48"/><use xlink:href="#tree" x="675" y="12"/><use xlink:href="#tree" x="708" y="-10"/>
+<path d="M294 47q12-4 19 4 2-10 17-15-11 8-16 21-5-7-20-10M349 27q8-2 12 3 1-7 10-9-7 6-9 13zM320 68q11-5 14 1 6-9 14-6-10 2-13 11z"/>
+</g>
+<g fill="none" stroke="#171d25"><path stroke-width="6" d="M630 19v156M604 41h53M606 56h48"/><path stroke-width="2" d="M280-5Q459 90 615 41l110-33M304-4Q459 96 650 41L720 22M240 0Q460 105 630 55l90-19"/></g>
+</svg>

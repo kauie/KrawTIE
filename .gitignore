@@ -1,0 +1,16 @@
+node_modules/
+.wxt/
+.output/
+public/models/
+public/ort/
+public/THIRD_PARTY.txt
+public/icon/
+*.log
+.test*/
+
+public/mt/
+
+public/builtin/
+android/build/
+*.p12
+*.jks

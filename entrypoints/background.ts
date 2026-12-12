@@ -1,0 +1,148 @@
+import { defineBackground } from "wxt/utils/define-background";
+import {
+  prefs,
+  siteKey,
+  rules,
+  send,
+  errorText,
+  type Frame,
+  type Options,
+} from "../lib/shared";
+
+export default defineBackground(() => {
+  let creating: Promise<void> | undefined;
+  async function prepare() {
+    if (creating) return creating;
+    creating = (async () => {
+      const url = chrome.runtime.getURL("offscreen.html");
+      const contexts = await chrome.runtime.getContexts({
+        contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+        documentUrls: [url],
+      });
+      if (!contexts.length)
+        await chrome.offscreen.createDocument({
+          url,
+          reasons: [
+            chrome.offscreen.Reason.BLOBS,
+            chrome.offscreen.Reason.WORKERS,
+          ],
+          justification:
+            "Decode visible comic images and run local OCR and translation.",
+        });
+    })();
+    try {
+      await creating;
+    } finally {
+      creating = undefined;
+    }
+  }
+  async function process(frame: Frame, preview = false) {
+    await prepare();
+    return send({
+      to: "ocr",
+      frame: { ...frame, rules: await rules() },
+      preview,
+    });
+  }
+  const tell = (id: number, action: string, extra: object = {}) =>
+    chrome.tabs.sendMessage(id, { action, ...extra }, { frameId: 0 });
+  const active = async (tab: chrome.tabs.Tab) => {
+    const [now] = await chrome.tabs.query({
+      active: true,
+      windowId: tab.windowId,
+    });
+    if (
+      !now ||
+      now.id !== tab.id ||
+      !(await chrome.windows.get(tab.windowId)).focused
+    )
+      throw Error("Tab is no longer active.");
+  };
+  let chain = Promise.resolve();
+  async function capture(tab: chrome.tabs.Tab, msg: any) {
+    await active(tab);
+    const { lastShot = 0 } = await chrome.storage.session.get("lastShot");
+    await new Promise((r) =>
+      setTimeout(r, Math.max(0, 550 - (Date.now() - Number(lastShot)))),
+    );
+    await active(tab);
+    if (!(await tell(tab.id!, "valid", { token: msg.token })))
+      throw Error("View changed.");
+    await chrome.storage.session.set({ lastShot: Date.now() });
+    const view = await tell(tab.id!, "hide", { token: msg.token });
+    if (!view) throw Error("View changed.");
+    let image: string;
+    try {
+      await active(tab);
+      image = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format: "png",
+      });
+    } finally {
+      await tell(tab.id!, "show", { token: msg.token }).catch(() => {});
+    }
+    await active(tab);
+    if (!(await tell(tab.id!, "valid", { token: msg.token })))
+      throw Error("View changed.");
+    const result = await process({ ...msg.frame, image });
+    return { ...result, top: view.top, left: view.left };
+  }
+  async function control(id: number, action: string, options?: Options) {
+    const status = await tell(id, "status").catch(() => null);
+    if (action === "status") return status ?? { running: false };
+    if (action === "stop" || (action === "toggle" && status?.running))
+      return status ? tell(id, "stop") : { running: false };
+    if (!status) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: id },
+          files: ["content-scripts/reader.js"],
+        });
+      } catch {
+        throw Error(
+          "Open a regular comic webpage, then try again. Your browser blocks access to this page.",
+        );
+      }
+    }
+    return tell(id, action === "toggle" ? "start" : action, {
+      options:
+        options ??
+        (status?.running
+          ? status.options
+          : await prefs(siteKey((await chrome.tabs.get(id)).url))),
+    });
+  }
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.packTime || changes.rules)) {
+      void chrome.runtime
+        .sendMessage({ to: "ocr", release: true })
+        .catch(() => {});
+    }
+  });
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (msg.to === "ocr" || sender.id !== chrome.runtime.id) return;
+    const run = async () => {
+      if (msg.type === "scan" && sender.tab?.id && sender.frameId === 0) {
+        const work = chain.then(() => capture(sender.tab!, msg));
+        chain = work.then(
+          () => {},
+          () => {},
+        );
+        return work;
+      }
+      if (!sender.url?.startsWith(chrome.runtime.getURL("")))
+        throw Error("Invalid request.");
+      if (msg.type === "preview") return process(msg.frame, true);
+      if (msg.type === "control")
+        return control(msg.id, msg.action, msg.options);
+      throw Error("Unknown request.");
+    };
+    run().then(reply, (e) => reply({ error: errorText(e) }));
+    return true;
+  });
+  chrome.commands.onCommand.addListener(async (action, tab) => {
+    const target = tab?.id
+      ? tab
+      : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+    if (target?.id) await control(target.id, action).catch(() => {});
+  });
+});

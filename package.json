@@ -1,0 +1,35 @@
+{
+  "name": "krawtie",
+  "version": "0.0.0",
+  "description": "Offline Korean and Japanese comic translation for Brave, Chrome, Microsoft Edge and Opera GX",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/assets.mjs && wxt build",
+    "check": "wxt prepare && tsc --noEmit",
+    "browser": "node tests/browser.mjs",
+    "pack": "node scripts/pack.mjs",
+    "benchmark": "node tests/benchmark.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@browsermt/bergamot-translator": "0.4.9",
+    "@paddleocr/paddleocr-js": "0.4.2",
+    "lucide-react": "1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@types/chrome": "0.3.10",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@wxt-dev/module-react": "1.2.2",
+    "fflate": "0.8.4",
+    "playwright": "1.66.0",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2",
+    "wxt": "0.21.5"
+  },
+  "license": "MIT"
+}

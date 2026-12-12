@@ -1,0 +1,260 @@
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(#1d212913 0.85px, transparent 1px) 0 0/6px 6px,
+    #faf8f2;
+}
+.setup {
+  max-width: 944px;
+  padding: 0 28px 44px;
+  margin: auto;
+}
+header {
+  padding: 28px 0;
+  border-bottom: 1px solid #cac7bd;
+}
+header span,
+.ok,
+.upload {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 13px;
+}
+h1 {
+  font-size: 36px;
+  letter-spacing: -1.6px;
+  margin: 36px 0 24px;
+}
+h2 {
+  font-size: 18px;
+  letter-spacing: -0.5px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1.12fr;
+  gap: 22px;
+}
+.columns > div {
+  min-width: 0;
+}
+section {
+  background: #fffefa;
+  border: 1px solid #d5d2c7;
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 20px;
+  box-shadow: 0 3px 0 #23201a0a;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+p {
+  color: #605e5b;
+  margin-top: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.primary {
+  margin-top: 16px;
+}
+progress {
+  width: 100%;
+  accent-color: #e45332;
+  margin-top: 10px;
+}
+.ok {
+  color: #176049;
+  background: #e6f4eb;
+  border-radius: 8px;
+  padding: 12px;
+}
+.key {
+  border-bottom: 1px solid #ece9e2;
+  padding: 11px 0;
+}
+.key kbd {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 7px;
+}
+.upload {
+  cursor: pointer;
+  position: relative;
+}
+.upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+}
+.upload:focus-within {
+  outline: 2px solid var(--accent);
+}
+.upload:hover,
+.erase:not(:disabled):hover {
+  color: #c13b1d;
+}
+.art {
+  margin: 17px auto 0;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.art img {
+  display: block;
+  max-width: 100%;
+  max-height: 380px;
+  border-radius: 10px;
+  outline: 1.5px solid var(--ink);
+}
+.art div {
+  position: absolute;
+  outline: 2px solid #ff5638;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.line {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 15px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 780px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .setup {
+    padding: 0 14px 20px;
+  }
+  section {
+    padding: 17px;
+  }
+  header span {
+    display: none;
+  }
+}
+
+body {
+  background-color: var(--paper);
+}
+section {
+  background: var(--panel);
+  border-color: var(--rule);
+  align-self: start;
+}
+h1 {
+  margin: 28px 0 16px;
+}
+p,
+.setup small {
+  color: var(--muted);
+}
+header,
+.key,
+.line {
+  border-color: var(--rule);
+}
+a,
+.erase:not(:disabled):hover,
+.upload:hover {
+  color: var(--accent-text);
+}
+nav {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 22px;
+  border-bottom: 1px solid var(--rule);
+}
+nav button {
+  padding: 12px 15px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+}
+nav button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+details {
+  margin: 16px 0 4px;
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.included{font-weight:600;color:inherit;opacity:.8}
+form > label {
+  display: block;
+  margin: 13px 0;
+}
+form input,
+input[type="search"] {
+  cursor: text;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--field);
+  margin-top: 6px;
+}
+.entry {
+  display: grid;
+  text-align: left;
+  justify-content: start;
+  overflow-wrap: anywhere;
+  max-width: 85%;
+}
+.destinations {
+  max-height: 250px;
+  overflow: auto;
+}
+.destinations button {
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px;
+}
+.destinations button:hover {
+  background: var(--wash);
+}
+.key {
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.key input {
+  flex-shrink: 0;
+}
+h3 {
+  font-size: 15px;
+  margin-bottom: 3px;
+}
+.removeAll {
+  margin: 15px 0;
+  color: var(--accent-text);
+}
+label.secondary {
+  justify-content: center;
+}
+[data-theme="dark"] .ok {
+  color: #b9f2d7;
+  background: #1d453c;
+}
+@media (max-width: 470px) {
+  nav button {
+    padding: 10px 6px;
+  }
+  .setup header {
+    padding: 18px 0;
+  }
+  .languages .choice select {
+    font-size: 12px;
+    padding-left: 6px;
+  }
+}
