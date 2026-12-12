@@ -29,8 +29,10 @@ export async function release() {
   const old = model;
   model = undefined;
   recent.clear();
+  mobileTranslations.clear();
   await old?.dispose();
 }
+const mobileTranslations = new Map<string, string>();
 const recent = new Map<string, Line[]>();
 
 async function recognize(
@@ -87,7 +89,17 @@ async function recognize(
 
 async function translate(lang: Lang, text: string, to: string, force = false) {
   if (lang === to) return { en: text, hit: true };
-  const key = await cacheKey(lang, text, to);
+  const key = inExtension
+    ? await cacheKey(lang, text, to)
+    : JSON.stringify([lang, to, text]);
+  if (typeof key === "string" && !force) {
+    const saved = mobileTranslations.get(key);
+    if (saved) {
+      mobileTranslations.delete(key);
+      mobileTranslations.set(key, saved);
+      return { en: saved, hit: true };
+    }
+  }
   if (inExtension && !force) {
     const saved = await record("readonly", (s) => s.get(key)).catch(() => null);
     if (saved) return { en: saved as string, hit: true };
@@ -108,7 +120,11 @@ async function translate(lang: Lang, text: string, to: string, force = false) {
     output ??= await bundled("en", to);
     en = (await output.translate(en)).trim();
   }
-  if (inExtension && en)
+  if (typeof key === "string" && en) {
+    mobileTranslations.set(key, en);
+    if (mobileTranslations.size > 256)
+      mobileTranslations.delete(mobileTranslations.keys().next().value!);
+  } else if (en)
     await record("readwrite", (s) => s.put(en, key)).catch(() => {});
   return { en, hit: false };
 }

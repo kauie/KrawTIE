@@ -22,8 +22,8 @@ setup();
 function tell(s: string) {
   $("status").textContent = s;
 }
-function liveState(ok: boolean, active: boolean) {
-  $("live").hidden = !ok;
+function liveState(api: number, active: boolean) {
+  $("live").hidden = false;
   $("live").textContent = active
     ? "Stop live translation"
     : "Start live translation";
@@ -35,13 +35,11 @@ function liveState(ok: boolean, active: boolean) {
     await release();
     native?.start(JSON.stringify(prefs));
   };
-  if (!ok)
-    $("intro").textContent =
-      "Choose a screenshot from Brave or Chrome. Live translation requires Android 14 or newer.";
-  else
-    $("intro").innerHTML = active
-      ? "Live translation is running. Tap Stop to end screen sharing."
-      : "Choose <b>One app</b> and select Brave or Chrome in Android’s sharing screen. KrawTIE reads the shared view until you stop it.";
+  $("intro").textContent = active
+    ? "Screen sharing is active. Tap Stop to end sharing."
+    : api >= 34
+      ? "Choose One app if available, then pick your reader. Sharing the entire screen includes notifications and other apps."
+      : "Android shares your entire screen, including notifications and other apps. Open your reader after sharing starts. Tap the floating K to stop.";
 }
 function toggle() {
   $("overlay").hidden = !show;
@@ -150,6 +148,7 @@ async function run(
       lang,
       rules,
       locked: live && !!last,
+      force: live && !!(prefs as any).retry,
       area:
         live && (prefs as any).crop
           ? {
@@ -403,12 +402,18 @@ Object.assign(window, {
     liveState,
     chapter,
     move,
-    release,
+    release: () => {
+      processing = processing.then(() => release());
+    },
     tell,
     home,
     scan: (serial: number, live: boolean, pref: Source) => {
       if (live) {
-        Object.assign(prefs, JSON.parse(pref));
+        Object.assign(
+          prefs,
+          { crop: undefined, retry: false },
+          JSON.parse(pref),
+        );
       }
       scan(
         "/shot/" + serial + ".jpg",

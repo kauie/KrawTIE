@@ -17,9 +17,14 @@ Download the APK on your phone and open it to install KrawTIE. The app still nee
 
 Tap **Open images or chapter** and select a long screenshot or several images. KrawTIE scans them in sections. You can pause and resume the scan or tap a panel to see the original. You can also share a screenshot directly to KrawTIE.
 
-**Live translation (Android 14+)**
+**Live translation (Android 10+, starting with v0.0.2)**
 
-Tap **Start live translation** and allow KrawTIE to display translations over your browser. In the screen sharing prompt, choose **One app**, then select **Brave** or **Chrome**. Scroll to read. To end screen sharing, tap the floating **K** and choose **Stop KrawTIE**.
+Tap **Start live translation** and allow KrawTIE to display over other apps. Approve screen sharing, then open your comic in any app that allows screen capture and overlays. Scroll normally. Translation starts when the page settles.
+
+- **Android 10–13, including Android 11** shares the entire screen. Other apps and notifications are visible to KrawTIE. Stop sharing before opening anything private.
+- **Android 14 and newer** can share just your reader. Choose **One app** when available.
+
+Tap the floating **K** to select a reading area, retry or pause. **Pause** leaves screen sharing active. Choose **Stop KrawTIE** to end it. Locking the phone or rotating the screen also ends the session.
 
 ## Desktop extension
 

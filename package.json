@@ -1,10 +1,11 @@
 {
   "name": "krawtie",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Offline Korean and Japanese comic translation for Brave, Chrome, Microsoft Edge and Opera GX",
   "scripts": {
     "release:patch": "npm version patch --no-git-tag-version && npm run release",
-    "release": "npm run check && npm test && npm run build && npm run pack && npm run apk && node scripts/release.mjs",
+    "test:frames": "javac -d android/build/test android/src/FrameGate.java tests/FrameGateTest.java && java -cp android/build/test io.github.kauie.krawtie.FrameGateTest",
+    "release": "npm run check && npm test && npm run test:frames && npm run build && npm run pack && npm run apk && node scripts/release.mjs",
     "mobile": "node scripts/assets.mjs && node scripts/mobile.mjs",
     "apk": "npm run mobile && node scripts/apk.mjs",
     "test": "node --test tests/*.test.mjs",

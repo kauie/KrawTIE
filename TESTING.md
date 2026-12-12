@@ -22,7 +22,9 @@ Install JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. Set ANDROID_HOME
 
 For the next patch, run `npm run release:patch` once, even if only one platform changed. If the build fails, retry with `npm run release` to keep that number. Neither command publishes files.
 
-Run `node tests/mobile.mjs` after building to test sample images, batches and speed settings in a browser. On Android 14 or newer, check single-app sharing in Brave and Chrome, overlay alignment after scrolling, pause, resume and stop. Verify that stopping removes the overlay and ends screen capture.
+Run **npm run test:frames** with JDK 17 to check scroll timing, masks, stale frames, blank screens and speed limits. After building, run **node tests/mobile.mjs** to check the live reader bridge, translation cache, forced retry, images and batches in a browser.
+
+On Android 10 and 11, deny and then grant overlay and capture permissions. Start full-screen sharing, switch between a browser and a comic reader, then scroll quickly and stop. Check that bubbles align, remain still and never translate themselves. Verify pause, retry, area selection and clearing. A protected screen should show no captured dialogue. Lock or rotate the phone to end the session. Check that the overlay and sharing indicator disappear and that restarting requires consent. Repeat with single-app sharing on Android 14+ and check that switching away hides overlays. Test the notification stop action separately.
 
 ## Browser tests
 

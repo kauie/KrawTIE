@@ -1,7 +1,6 @@
 package io.github.kauie.krawtie;
 import android.content.Context;
 import android.webkit.*;
-import android.graphics.Bitmap;
 import android.net.Uri;
 import java.io.*;
 import java.util.*;
@@ -36,10 +35,9 @@ final class Reader extends WebView {
     loadUrl(ORIGIN+"/index.html");
   }
   void call(String js){evaluateJavascript("window.Kraw && Kraw."+js,null);}
-  void scan(Bitmap b, boolean live, String lang){
-    ByteArrayOutputStream out=new ByteArrayOutputStream();
-    b.compress(Bitmap.CompressFormat.JPEG,95,out);image=out.toByteArray();
-    call("scan("+(++serial)+","+live+","+org.json.JSONObject.quote(lang)+")");
+  void scan(byte[] jpeg, String lang){
+    image=jpeg;
+    call("scan("+(++serial)+",true,"+org.json.JSONObject.quote(lang)+")");
   }
   void close(){image=null;removeJavascriptInterface("NativeReader");destroy();}
 }

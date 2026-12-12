@@ -18,9 +18,10 @@ try {
     const path = new URL(r.request().url()).pathname;
     if (path.includes("..")) return r.abort();
     try {
-      const body = path.startsWith("/tile/")
-        ? sample
-        : readFileSync("android/build/www" + path);
+      const body =
+        path.startsWith("/tile/") || path.startsWith("/shot/")
+          ? sample
+          : readFileSync("android/build/www" + path);
       return r.fulfill({
         body,
         contentType:
@@ -40,7 +41,39 @@ try {
       return r.abort();
     }
   });
+  await page.addInitScript(() => {
+    window.NativeReader = {
+      ready() {
+        window.Kraw.liveState(30, false);
+      },
+      start(json) {
+        window.settings = JSON.parse(json);
+      },
+      stop() {
+        window.stopped = true;
+      },
+      complete(json) {
+        window.result = JSON.parse(json);
+      },
+    };
+  });
   await page.goto("https://appassets.androidplatform.net/index.html");
+  for (const api of [29, 30, 31, 32, 33, 34, 35]) {
+    await page.evaluate((api) => window.Kraw.liveState(api, false), api);
+    assert(await page.isVisible("#live"));
+    assert.match(
+      await page.innerText("#intro"),
+      api < 34 ? /entire screen, including notifications/ : /One app/,
+    );
+  }
+  await page.evaluate(() => window.Kraw.liveState(30, false));
+  await page.tap("#live");
+  await page.waitForFunction(() => !!window.settings);
+  assert.equal(await page.evaluate(() => window.settings.history), false);
+  await page.evaluate(() => window.Kraw.liveState(30, true));
+  await page.tap("#live");
+  assert(await page.evaluate(() => window.stopped));
+  console.log("Android 10–15 sharing instructions, start and stop passed");
   for (const lang of ["ko", "ja"]) {
     await page.tap("[data-lang=" + lang + "]");
     await page.tap("#demo");
@@ -58,6 +91,28 @@ try {
     await page.tap("#flip");
     await page.tap("#back");
   }
+  for (const serial of [1, 2, 3]) {
+    await page.evaluate(
+      (serial) =>
+        window.Kraw.scan(
+          serial,
+          true,
+          JSON.stringify({
+            auto: false,
+            lang: "ja",
+            retry: serial === 3,
+          }),
+        ),
+      serial,
+    );
+    await page.waitForFunction((s) => window.result?.serial === s, serial, {
+      timeout: 45000,
+    });
+    const result = await page.evaluate(() => window.result);
+    assert(result.blocks?.length, JSON.stringify(result));
+    assert.equal(result.hits > 0, serial === 2);
+  }
+  console.log("Live translation bridge, cache and forced retry passed");
   await page.selectOption("#speed", "fast");
   await page.reload();
   await page.waitForFunction(
