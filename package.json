@@ -1,6 +1,6 @@
 {
   "name": "krawtie",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Offline Korean and Japanese comic translation for Brave, Chrome, Microsoft Edge and Opera GX",
   "scripts": {
     "release:patch": "npm version patch --no-git-tag-version && npm run release",
