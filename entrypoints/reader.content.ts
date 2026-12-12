@@ -49,7 +49,7 @@ export default defineContentScript({
       chapter = false,
       revision = 0,
       serial = 0;
-    let busy = false,
+    let busy = 0,
       pending = false,
       timer = 0,
       nt = 0,
@@ -101,6 +101,7 @@ export default defineContentScript({
       b.textContent = text;
       b.onclick = fn;
       panel.append(b);
+      return b;
     }
     function correct(b: Block) {
       if (chapter) return;
@@ -318,7 +319,7 @@ export default defineContentScript({
       }, delay);
     }
     async function scan(whole = false) {
-      if (busy || !running || document.hidden || area) return false;
+      if ((busy && !whole) || !running || document.hidden || area) return false;
       const crop = region,
         force = forced || whole,
         strip = !crop && !force ? uncovered() : undefined;
@@ -331,12 +332,13 @@ export default defineContentScript({
         id = version + "-" + ++serial,
         x = scrollX,
         y = scrollY;
-      busy = true;
+      busy++;
       last = performance.now();
       if (!chapter) status = "Reading dialogue…";
       try {
         const result = await send<Result & { left: number; top: number }>({
           type: "scan",
+          chapter: whole,
           token: id,
           frame: {
             width: innerWidth,
@@ -401,6 +403,7 @@ export default defineContentScript({
                 )
               )
                 return false;
+              if (whole) return true;
               return !(
                 mid >= start + 5 &&
                 mid < end - 5 &&
@@ -436,7 +439,7 @@ export default defineContentScript({
           notice(status);
         return false;
       } finally {
-        busy = false;
+        busy--;
         if (pending && !chapter) void scan();
       }
     }
@@ -490,6 +493,7 @@ export default defineContentScript({
       layer.style.visibility = alt ? "hidden" : "";
       label.hidden = true;
     }
+    let captured: (() => void) | undefined;
     function cancelChapter() {
       if (!chapter) return;
       chapter = false;
@@ -507,48 +511,87 @@ export default defineContentScript({
       panel.className = "panel";
       const meter = document.createElement("span");
       panel.append(meter);
+      let paused = false,
+        waitMs = 0,
+        pausedAt = 0;
+      const toggle = button("Pause", () => {
+        paused = !paused;
+        toggle.textContent = paused ? "Resume" : "Pause";
+        if (paused) pausedAt = performance.now();
+        else waitMs += performance.now() - pausedAt;
+      });
       button("Cancel", cancelChapter);
       const jump = (y: number) =>
         window.scrollTo({ top: y, behavior: "instant" });
+      const live = () =>
+        run === chapterId &&
+        !document.hidden &&
+        url === location.href &&
+        running;
+      const gate = async () => {
+        while (live() && paused) await pause(80);
+        return live();
+      };
+      const jobs: Promise<boolean>[] = [];
+      const begin = performance.now();
       let y = 0,
-        complete = false;
+        complete = false,
+        ok = true;
+      const drain = async () => {
+        while (jobs.length) if (!(await jobs.shift())) ok = false;
+      };
       try {
-        while (busy && run === chapterId) await pause(60);
-        for (let i = 0; i < 500 && run === chapterId; i++) {
-          if (document.hidden || url !== location.href || !running) break;
+        while (busy && live()) await pause(50);
+        for (let i = 0; i < 500 && live() && ok; i++) {
+          if (!(await gate())) break;
           jump(y);
-          await pause(260);
-          if (run !== chapterId) break;
+          await draw();
+          if (!live()) break;
           const visible = Array.from(document.images).filter((img) => {
+            if (img.complete && img.naturalWidth) return false;
             const b = img.getBoundingClientRect();
-            return !img.complete && b.top < innerHeight && b.bottom > 0;
+            return b.top < innerHeight && b.bottom > 0 && b.width > 48;
           });
-          await Promise.race([
-            Promise.allSettled(visible.map((i) => i.decode())),
-            pause(3000),
-          ]);
-          if (run !== chapterId) break;
+          if (visible.length) {
+            await Promise.race([
+              Promise.allSettled(visible.map((img) => img.decode())),
+              pause(3000),
+            ]);
+            await draw();
+            if (visible.some((img) => !img.complete && img.isConnected)) break;
+          }
+          if (!(await gate())) break;
+          const height = document.documentElement.scrollHeight;
+          const ratio = Math.min(1, (scrollY + innerHeight) / height);
+          const eta = Math.ceil(
+            (((performance.now() - begin - waitMs) / 1000) * (1 - ratio)) /
+              ratio,
+          );
           status = meter.textContent =
-            "Scanning chapter · " +
-            Math.min(
-              99,
-              Math.round(
-                (100 * (scrollY + innerHeight)) /
-                  document.documentElement.scrollHeight,
-              ),
-            ) +
-            "%";
-          if (!(await scan(true))) break;
+            "Scanning · " +
+            Math.min(99, Math.round(100 * ratio)) +
+            "%" +
+            (i > 1 && eta ? " · ~" + eta + "s" : "");
+          let wake!: () => void;
+          const ready = new Promise<void>((resolve) => (wake = resolve));
+          captured = wake;
+          const job = scan(true).finally(wake);
+          jobs.push(job);
+          await ready;
+          if (captured === wake) captured = undefined;
+          if (!source || options.speed === "eco") await drain();
+          else if (jobs.length >= 2 && !(await jobs.shift())) ok = false;
+          if (!live() || !ok) break;
           if (
             scrollY + innerHeight >=
             document.documentElement.scrollHeight - 2
           ) {
-            await pause(380);
+            await Promise.all([drain(), pause(380)]);
             if (
               scrollY + innerHeight >=
               document.documentElement.scrollHeight - 2
             ) {
-              complete = true;
+              complete = ok;
               break;
             }
           }
@@ -556,6 +599,7 @@ export default defineContentScript({
           if (next <= y) break;
           y = next;
         }
+        await drain();
       } finally {
         if (run === chapterId) {
           chapter = false;
@@ -577,6 +621,11 @@ export default defineContentScript({
     ) => {
       const valid = () =>
         running && !document.hidden && msg.token === revision + "-" + serial;
+      if (msg.action === "captured") {
+        if (valid()) captured?.();
+        reply(true);
+        return;
+      }
       if (msg.action === "valid") {
         reply(valid());
         return;

@@ -80,7 +80,7 @@ async function tx<T>(fn: (s: IDBObjectStore) => IDBRequest<T>, write = false) {
 }
 export const list = async () => [
   ...included,
-  ...(inExtension ? ((await tx((s) => s.getAllKeys())) as string[]) : []),
+  ...((await tx((s) => s.getAllKeys())) as string[]),
 ];
 export async function asset(id: string, type: string): Promise<Blob> {
   const file = catalog[id]?.files.find((f) => f.type === type);

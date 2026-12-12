@@ -22,7 +22,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           if (window.parent === window) window.close();
           else void release();
         },
-        msg.frame?.options?.speed === "eco" ? 20000 : 180000,
+        msg.frame?.options?.speed === "eco"
+          ? 20000
+          : msg.frame?.options?.speed === "fast"
+            ? 300000
+            : 180000,
       );
     }
   });

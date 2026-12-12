@@ -47,14 +47,13 @@ function diff(a, b) {
   return d.at(-1);
 }
 try {
-  await install(page, [
-    "Chinese-Simplified",
-    "Chinese-Traditional",
-  ]);
+  await install(page, ["Chinese-Simplified", "Chinese-Traditional"]);
   for (const [lang, examples] of Object.entries(sets)) {
     await page.getByLabel("Original language").selectOption(lang);
     await page.waitForTimeout(450);
-    await page.getByText("Language pack ready").waitFor({ timeout: 5000 });
+    await page
+      .getByText(/Language pack ready|Built in · Ready offline/)
+      .waitFor({ timeout: 5000 });
     let errors = 0,
       chars = 0,
       found = 0,

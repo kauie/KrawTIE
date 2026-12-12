@@ -1,0 +1,131 @@
+import { launch } from "./launch.mjs";
+import http from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+import assert from "node:assert/strict";
+
+const { context, worker, base, page } = await launch();
+const server = http.createServer((_, res) => {
+  res.setHeader("Content-Type", "text/html;charset=utf-8");
+  res.end(
+    '<style>body{margin:0}canvas{display:block}</style><canvas width="930" height="8700"></canvas>',
+  );
+});
+try {
+  const popup = await context.newPage();
+  await popup.goto(base + "popup.html");
+  await popup.setViewportSize({ width: 362, height: 480 });
+  await popup.waitForTimeout(350);
+  await popup.screenshot({ path: ".test-results/popup.png", fullPage: true });
+  assert.equal(await popup.title(), "KrawTIE");
+  assert.equal(await popup.locator(".brand").innerText(), "KrawTIE");
+  assert.equal(await page.title(), "KrawTIE settings");
+  await popup.close();
+  await page.getByText("Built in · Ready offline").waitFor();
+  await page.getByLabel("Original language").selectOption("ko");
+  await page.waitForTimeout(400);
+
+  const clear = page.getByRole("button", { name: /Clear/ });
+  if (await clear.isEnabled()) await clear.click();
+  await page.getByText("Read panel").click();
+  await page.locator(".line strong").waitFor();
+  const translated = await page.locator(".line strong").first().innerText();
+  assert.match(translated, /[a-z]/i);
+  console.log("Sample translated:", translated);
+  await page.getByText("Read panel").click();
+  await page.getByText(/1 cached/).waitFor();
+  await page.screenshot({ path: ".test-results/setup.png", fullPage: true });
+  await clear.click();
+  await page.getByText("Clear (0)").waitFor();
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const comic = await context.newPage();
+  await comic.goto("http://127.0.0.1:" + server.address().port);
+  await comic.evaluate(() => {
+    const ctx = document.querySelector("canvas").getContext("2d");
+    for (const [i, t] of ["안녕하세요", "다시 만나자", "행복한 하루"]
+      .concat(
+        Array.from(
+          { length: 7 },
+          (_, i) => ["감사합니다", "안녕하세요"][i % 2],
+        ),
+      )
+      .entries()) {
+      ctx.fillStyle = "#bcd";
+      ctx.fillRect(10, 10 + i * 900, 910, 880);
+      ctx.beginPath();
+      ctx.ellipse(410, i * 900 + 300, 170, 90, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "black";
+      ctx.lineWidth = 4;
+      ctx.fillStyle = "white";
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.font = "bold 35px Malgun Gothic";
+      ctx.fillStyle = "black";
+      ctx.fillText(t, 410, 310 + i * 900);
+    }
+  });
+  const cdp = await context.newCDPSession(comic);
+  const browser = await context.browser().newBrowserCDPSession();
+  const targets = await browser.send("Target.getTargets", {
+    filter: [{ type: "tab" }],
+  });
+  const targetInfo = targets.targetInfos.find((t) => t.url === comic.url());
+  await browser.send("Extensions.triggerAction", {
+    id: new URL(base).host,
+    targetId: targetInfo.targetId,
+  });
+  await sleep(400);
+  const tab = await worker.evaluate(
+    async () =>
+      (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
+  );
+  assert.equal(tab.url, comic.url());
+  const act = (action) =>
+    page.evaluate(
+      ([action, id]) =>
+        chrome.runtime.sendMessage({ type: "control", action, id }),
+      [action, tab.id],
+    );
+  const rendered = async () => {
+    const {
+      documents: [doc],
+      strings,
+    } = await cdp.send("DOMSnapshot.captureSnapshot", {
+      computedStyles: ["visibility"],
+    });
+    return doc.layout.text
+      .map((i, k) => ({
+        text: strings[doc.layout.styles[k][0]] === "hidden" ? "" : strings[i],
+        rect: doc.layout.bounds[k],
+      }))
+      .filter((x) => x.text);
+  };
+  async function until(check) {
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      const result = await check();
+      if (result) return result;
+      await sleep(25);
+    }
+    throw Error(JSON.stringify([await act("status"), await rendered()]));
+  }
+  const dialogue = async () =>
+    until(async () => (await rendered()).find((a) => /[a-z]/i.test(a.text)));
+  // Only already loaded pages are tested offline. No network fallback is possible.
+  await worker.evaluate((id) => chrome.tabs.setZoom(id, 1), tab.id);
+  await context.setOffline(true);
+
+  for (let i = 0; i < 2; i++) {
+    const start = Date.now();
+    await act("chapter");
+    await until(async () => !(await act("status")).chapter);
+    const state = await act("status");
+    console.log("chapter", i, Date.now() - start, state.status, state.count);
+    assert(state.count >= 10);
+    assert.equal(await comic.evaluate(() => scrollY), 0);
+    await sleep(700);
+  }
+} finally {
+  await context.close();
+  server.close();
+}

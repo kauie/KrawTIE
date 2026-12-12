@@ -1,6 +1,6 @@
-# Build and verify KrawTIE 0.0.0
+# Build and verify KrawTIE
 
-Chromium uses internal version 0.0.0.1 for the public version 0.0.0.
+## Desktop
 
 Use the source folder with Node 26 and npm. The packaged extension runs without Node. From the project root run the following commands.
 
@@ -16,6 +16,14 @@ npm run pack
 The build reads Korean.ktpack and Japanese.ktpack from PACKS or the sibling Language packs folder, or retrieves the pinned files. It downloads the common PaddleOCR detector and checks its SHA-256 fingerprint. The build copies the local WASM runtimes, generates the icons and writes third-party notices. The unpacked extension and install ZIP are in .output. The pack script checks that no persistent reader host permissions or static content scripts slipped into the manifest, then compares each archived entry with its original bytes.
 
 
+## Build both packages on Windows
+
+Install JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. Set ANDROID_HOME to your SDK directory. After installing dependencies, run `npm run release` to build the extension and locally signed Android preview. The script verifies both version numbers against package.json and saves both files under .output/release-v<version>.
+
+For the next patch, run `npm run release:patch` once, even if only one platform changed. If the build fails, retry with `npm run release` to keep that number. Neither command publishes files.
+
+Run `node tests/mobile.mjs` after building to test sample images, batches and speed settings in a browser. On Android 14 or newer, check single-app sharing in Brave and Chrome, overlay alignment after scrolling, pause, resume and stop. Verify that stopping removes the overlay and ends screen capture.
+
 ## Browser tests
 
 The tests use temporary browser profiles. Set PACKS to the folder containing Korean.ktpack, Japanese.ktpack, Chinese-Simplified.ktpack, Chinese-Traditional.ktpack and Spanish.ktpack. On Windows with Brave installed in the usual location, run these commands from the extracted source folder.
@@ -25,6 +33,7 @@ $env:BRAVE = 'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe
 $env:PACKS = (Resolve-Path '../Language packs').Path
 npm run browser
 node tests/auto.mjs
+node tests/chapter.mjs
 node tests/packs.mjs
 npm run benchmark
 node tests/download.mjs

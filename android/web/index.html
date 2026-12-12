@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    />
+    <title>KrawTIE</title>
+    <link rel="stylesheet" href="./reader.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div><img src="/logo.svg" alt="" width="34" height="34" />KrawTIE</div>
+        <button id="theme" aria-label="Toggle theme">☾</button
+        ><button id="profile">
+          <img src="/kauie.jpg" alt="" width="24" height="24" />@kauie
+        </button>
+      </header>
+      <section id="home">
+        <div class="rail">
+          <span>Almost<br />there!</span>
+        </div>
+        <h1>Translate screen</h1>
+        <div class="choices" role="group" aria-label="Original language">
+          <button data-lang="auto" aria-pressed="true">Auto-detect</button
+          ><button data-lang="ko">Korean</button
+          ><button data-lang="ja">Japanese</button>
+        </div>
+        <label>Translate to<select id="to"></select></label>
+        <label
+          >Performance<select id="speed">
+            <option value="adaptive">Adaptive</option>
+            <option value="eco">Battery saver</option>
+            <option value="fast">Maximum speed</option>
+          </select></label
+        >
+        <label
+          >Text size<input type="range" id="size" min="12" max="23" /><output
+            id="px"
+          ></output
+        ></label>
+        <label
+          >Reading profile<select id="profileName">
+            <option>Default</option>
+            <option>Brave</option>
+            <option>Chrome</option>
+          </select></label
+        >
+        <button class="main" id="live">Start live translation</button>
+        <p id="intro">
+          Choose <b>One app</b> and select Brave or Chrome in Android’s sharing
+          screen. KrawTIE reads the shared view until you stop it.
+        </p>
+        <div class="or"><span>Or read a screenshot</span></div>
+        <button id="choose">Open images or chapter</button>
+        <p>
+          You can also share a screenshot to KrawTIE from your phone’s share
+          menu.
+        </p>
+        <button class="link" id="demo">Try a sample panel</button>
+        <details>
+          <summary>Reading settings</summary>
+          <label
+            >Dialogue font<select id="font">
+              <option value="classic">Classic</option>
+              <option value="comic">Comic</option>
+              <option value="bold">Manga bold</option>
+              <option value="serif">Book</option>
+            </select></label
+          >
+          <label
+            >Stop on English pages<input type="checkbox" id="stopEnglish"
+          /></label>
+          <label
+            >Volume keys turn imported pages<input type="checkbox" id="volume"
+          /></label>
+          <label
+            >Floating button size<input
+              type="range"
+              min="44"
+              max="76"
+              id="diameter"
+          /></label>
+          <label
+            >Button opacity<input type="range" min="40" max="100" id="opacity"
+          /></label>
+          <label
+            >Fade button after<select id="fade">
+              <option value="0">Never</option>
+              <option value="3">3 seconds</option>
+              <option value="8">8 seconds</option>
+            </select></label
+          >
+          <p>
+            Pick a profile before sharing. Each saves its own settings. Android
+            keeps your active app private.
+          </p>
+        </details>
+        <details>
+          <summary>Languages</summary>
+          <p>
+            Korean and Japanese are built in. Import a .ktpack exported from the
+            desktop extension for Chinese or another reading language.
+          </p>
+          <input id="pack" type="file" accept=".ktpack" />
+          <p id="packStatus"></p>
+          <div id="packs"></div>
+        </details>
+        <details>
+          <summary>Dictionary and history</summary>
+          <p>
+            Pick the original language above before saving names. Tap a
+            translated line to correct it.
+          </p>
+          <input
+            id="original"
+            placeholder="Original name"
+            maxlength="100"
+          /><input
+            id="preferred"
+            placeholder="Preferred spelling"
+            maxlength="100"
+          /><button id="saveName">Save name</button>
+          <div id="book"></div>
+          <label
+            >Keep last 100 translations<input
+              type="checkbox"
+              id="history" /></label
+          ><button id="clearHistory">Clear history</button>
+          <div id="past"></div>
+        </details>
+        <details>
+          <summary>Backup and support</summary>
+          <p>
+            Copy your settings and dictionary to a private note. Paste the
+            backup here to restore it.
+          </p>
+          <textarea id="backup" aria-label="Settings backup"></textarea>
+          <div class="nav">
+            <button id="save">Create backup</button
+            ><button id="restore">Restore</button>
+          </div>
+          <p>
+            Found a problem? Report it on GitHub. Leave out private screenshots.
+          </p>
+          <button id="issue">Report a problem</button>
+        </details>
+      </section>
+      <section id="viewer" hidden>
+        <div class="nav">
+          <button id="back">‹ Home</button
+          ><button id="flip">Show original</button>
+        </div>
+        <div id="chapterTools" hidden>
+          <p id="progress"></p>
+          <div class="nav">
+            <button id="prev">Previous</button><button id="hold">Pause</button
+            ><button id="next">Next</button>
+          </div>
+        </div>
+        <div class="frame">
+          <img id="image" alt="Your comic panel" />
+          <div id="overlay"></div>
+        </div>
+        <label
+          >Compare<input id="split" type="range" min="0" max="100" value="100"
+        /></label>
+        <div class="nav">
+          <button id="retry">Retry</button
+          ><button id="area">Select area</button>
+        </div>
+      </section>
+      <p id="status" role="status"></p>
+      <div id="lines"></div>
+      <footer>Works offline · Images stay on your device</footer>
+    </main>
+    <script type="module" src="./reader.ts"></script>
+  </body>
+</html>

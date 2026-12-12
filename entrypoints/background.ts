@@ -63,7 +63,14 @@ export default defineBackground(() => {
     await active(tab);
     const { lastShot = 0 } = await chrome.storage.session.get("lastShot");
     await new Promise((r) =>
-      setTimeout(r, Math.max(0, 550 - (Date.now() - Number(lastShot)))),
+      setTimeout(
+        r,
+        Math.max(
+          0,
+          (msg.frame.options?.speed === "eco" ? 900 : 520) -
+            (Date.now() - Number(lastShot)),
+        ),
+      ),
     );
     await active(tab);
     if (!(await tell(tab.id!, "valid", { token: msg.token })))
@@ -83,8 +90,15 @@ export default defineBackground(() => {
     await active(tab);
     if (!(await tell(tab.id!, "valid", { token: msg.token })))
       throw Error("View changed.");
-    const result = await process({ ...msg.frame, image });
-    return { ...result, top: view.top, left: view.left };
+    // Release the capture queue once the screenshot is fixed. OCR remains serialized.
+    if (msg.chapter) await tell(tab.id!, "captured", { token: msg.token });
+    return {
+      result: process({ ...msg.frame, image }).then((result) => ({
+        ...result,
+        top: view.top,
+        left: view.left,
+      })),
+    };
   }
   async function control(id: number, action: string, options?: Options) {
     const status = await tell(id, "status").catch(() => null);
@@ -127,7 +141,7 @@ export default defineBackground(() => {
           () => {},
           () => {},
         );
-        return work;
+        return work.then((job) => job.result);
       }
       if (!sender.url?.startsWith(chrome.runtime.getURL("")))
         throw Error("Invalid request.");

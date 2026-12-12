@@ -28,17 +28,18 @@ export async function release() {
   output = translator = undefined;
   const old = model;
   model = undefined;
-  previous = undefined;
+  recent.clear();
   await old?.dispose();
 }
-let previous: { key: string; lines: Line[] } | undefined;
+const recent = new Map<string, Line[]>();
+
 async function recognize(
   canvas: HTMLCanvasElement,
   lang: Lang,
   key: string,
   force = false,
 ) {
-  if (!force && previous?.key === key) return previous.lines;
+  if (!force && recent.has(key)) return recent.get(key)!;
   const det = "PP-OCRv5_mobile_det";
   const rec = (lang === "ko" ? "korean_" : "") + "PP-OCRv5_mobile_rec";
   const modelUrl = (id: string) => resource("models/" + id + ".tar");
@@ -79,7 +80,8 @@ async function recognize(
       h: Math.max(...ys) - y,
     };
   });
-  previous = { key, lines };
+  recent.set(key, lines);
+  if (recent.size > 64) recent.delete(recent.keys().next().value!);
   return lines;
 }
 
@@ -233,6 +235,12 @@ export async function processFrame(
   if (
     o.auto &&
     alternate &&
+    !(
+      guess.confidence >= 3 &&
+      guess.lang === "ko" &&
+      lang === "ko" &&
+      lines.some((l) => l.score > 0.95 && /[가-힣]{3}/.test(l.text))
+    ) &&
     !guess.english &&
     ((guess.confidence > 0 && guess.confidence < 2) ||
       frame.force ||
