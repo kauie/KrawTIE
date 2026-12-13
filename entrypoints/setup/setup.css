@@ -190,7 +190,11 @@ summary {
   cursor: pointer;
   font-weight: 600;
 }
-.included{font-weight:600;color:inherit;opacity:.8}
+.included {
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+}
 form > label {
   display: block;
   margin: 13px 0;
@@ -257,4 +261,12 @@ label.secondary {
     font-size: 12px;
     padding-left: 6px;
   }
+}
+
+.key input[type="text"] {
+  background: var(--field);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 8px;
+  width: 54%;
 }

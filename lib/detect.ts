@@ -8,7 +8,16 @@ export function detect(lines: Line[], choices: Lang[], preferred: Lang) {
   let lang: Lang = preferred;
   if (hangul > kana) lang = "ko";
   else if (kana) lang = "ja";
-  else if (han) {
+  else if (
+    han &&
+    !(
+      preferred === "ja" &&
+      choices.includes("ja") &&
+      !/[說嗎們這裡麼還個發過從讓誰说见吗们这里谢么还个来时为爱发学过会从让谁无]/u.test(
+        text,
+      )
+    )
+  ) {
     if (/[說見嗎們這裡謝麼還個來時為愛發學過會從讓誰無]/u.test(text))
       lang = "zh-Hant";
     else if (/[说见吗们这里谢么还个来时为爱发学过会从让谁无]/u.test(text))
@@ -81,4 +90,24 @@ export async function personalize(
       );
   }
   return parts.join(" ").replace(/\s+([,!.?。，！？])/gu, "$1");
+}
+
+// Preserve the original OCR text for corrections. Only normalize model input.
+export function modelInput(lang: Lang, text: string) {
+  const t = text.normalize("NFC").trim();
+  if (lang === "ja")
+    return t.replace(/([ぁ-ヿ一-鿿々])\s+(?=[ぁ-ヿ一-鿿々])/gu, "$1");
+  if (lang !== "ko") return t;
+  // Only split interrogatives before a verb, never names or compound nouns.
+  const spaced = t.replace(
+    /^(어디|언제|어떻게|왜)(?=(?:가|오|하|왔|갔|했|해|되|돌아|떠나|만나|알)[가-힣])/u,
+    "$1 ",
+  );
+  if (
+    /^(어디|언제|어떻게|왜) .+(?:세요|나요|니|십니까|습니까|았어|었어|갈까|할까)$/u.test(
+      spaced,
+    )
+  )
+    return spaced + "?";
+  return spaced;
 }

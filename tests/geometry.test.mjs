@@ -15,8 +15,8 @@ test("Group centered Korean lines but keep adjacent bubbles separate", () => {
     "ko",
   );
   assert.deepEqual(groups, [
-    { x: 20, y: 10, w: 90, h: 52, text: "같이 가자" },
-    { x: 180, y: 12, w: 90, h: 22, text: "여기" },
+    { x: 20, y: 10, w: 90, h: 52, score: 1, text: "같이 가자" },
+    { x: 180, y: 12, w: 90, h: 22, score: 1, text: "여기" },
   ]);
 });
 test("Read vertical Japanese columns from right to left", () => {

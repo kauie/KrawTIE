@@ -136,6 +136,7 @@ export function Speed({ o, save }: { o: Options; save: (o: Options) => void }) {
         >
           <option value="adaptive">Adaptive</option>
           <option value="fast">Maximum speed</option>
+          <option value="turbo">Turbo</option>
           <option value="eco">Battery saver</option>
         </select>
       </label>

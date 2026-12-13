@@ -16,6 +16,16 @@ const sets = {
     "사랑해요",
     "괜찮아요",
     "같이 가자",
+    ...(process.env.EXTENDED
+      ? [
+          "내일 만나요",
+          "여기서 기다려",
+          "누구세요",
+          "집에 가자",
+          "왜 그러세요",
+          "도와주세요",
+        ]
+      : []),
   ],
   ja: [
     "ありがとう",
@@ -28,10 +38,32 @@ const sets = {
     "待ってくれ",
     "大丈夫です",
     "行きましょう",
+    ...(process.env.EXTENDED
+      ? ["助けて", "急いで", "行こう", "本当に", "待って", "大好き"]
+      : []),
   ],
   zh: ["你好世界", "明天再见", "谢谢你", "你去哪儿", "今天真好"],
   "zh-Hant": ["明天見面", "你好嗎", "謝謝你", "不要害怕", "我回來了"],
 };
+// Conservative checks of meaning for selected lines. These do not grade fluency.
+const concepts = new Map([
+  ["안녕하세요", /hello|hi\b/i],
+  ["어디 가세요", /where.*go/i],
+  ["감사합니다", /thank/i],
+  ["사랑해요", /love/i],
+  ["조심하세요", /careful|watch out|take care/i],
+  ["같이 가자", /^(?:let.s|we|come).*together/i],
+  ["ありがとう", /thank/i],
+  ["おはよう", /morning/i],
+  ["また会おう", /(meet|see).*again/i],
+  ["待ってくれ", /wait/i],
+  ["行きましょう", /let.s go/i],
+  ["おやすみ", /night/i],
+  ["你去哪儿", /where.*go/i],
+  ["謝謝你", /thank/i],
+]);
+let checked = 0,
+  passed = 0;
 function diff(a, b) {
   let d = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (const c of a) {
@@ -60,9 +92,9 @@ try {
       translated = 0,
       ms = [];
     for (const [i, expected] of examples.entries()) {
-      const vertical = lang === "ja" && i >= 6;
+      const vertical = lang === "ja" && i >= 6 && i < 13;
       const res = await page.evaluate(
-        async ({ lang, i, expected, vertical }) => {
+        async ({ lang, i, expected, vertical, turbo }) => {
           const c = document.createElement("canvas");
           c.width = 720;
           c.height = 400;
@@ -113,16 +145,25 @@ try {
               height: c.height,
               lang,
               image: c.toDataURL(),
+              options: turbo
+                ? { lang, auto: false, to: "en", speed: "turbo" }
+                : undefined,
             },
           });
         },
-        { lang, i, expected, vertical },
+        { lang, i, expected, vertical, turbo: !!process.env.TURBO },
       );
       if (res.error || res.warning) throw Error(res.error || res.warning);
       const text = res.blocks
         .map((b) => b.text)
         .join("")
         .replaceAll(" ", "");
+      const test = concepts.get(expected);
+      if (test) {
+        checked++;
+        if (test.test(res.blocks.map((b) => b.en).join(" "))) passed++;
+        else console.log("Meaning check missed", expected);
+      }
       const clean = expected.replaceAll(" ", "");
       errors += diff(clean, text);
       chars += clean.length;
@@ -149,11 +190,12 @@ try {
       meanWarmMs: ms.reduce((a, b) => a + b) / ms.length,
     });
     assert.equal(found, translated);
-    if (lang === "ko") {
+    if (lang === "ko" || lang === "ja") {
       assert(accuracy >= 0.9);
       assert(found >= 0.9 * examples.length);
     }
   }
+  console.log("Meaning checks", passed, "of", checked);
 } finally {
   await context.close();
 }

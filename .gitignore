@@ -11,6 +11,5 @@ public/icon/
 public/mt/
 
 public/builtin/
-android/build/
 *.p12
 *.jks

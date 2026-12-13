@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detect, personalize } from "../lib/detect.ts";
+import { detect, personalize, modelInput } from "../lib/detect.ts";
 const read = (...strings) =>
   detect(
     strings.map((text) => ({ text, score: 0.95, h: 26 })),
@@ -39,5 +39,33 @@ test("Longest match, literal glossary characters and exact corrections", async (
       (v) => v,
     ),
     "Sunny",
+  );
+});
+
+test("Keep names intact while restoring Korean questions and Japanese spacing", () => {
+  assert.equal(modelInput("ko", "어디가세요"), "어디 가세요?");
+  assert.equal(modelInput("ko", "어디까지"), "어디까지");
+  assert.equal(modelInput("ja", "明日 会 おう"), "明日会おう");
+  assert.equal(modelInput("ja", "Team A"), "Team A");
+});
+test("Japanese kanji with no kana respect the active Japanese chapter", () => {
+  assert.equal(
+    detect(
+      [{ text: "愛情", score: 0.98, h: 24 }],
+      ["ko", "ja", "zh-Hant"],
+      "ja",
+    ).lang,
+    "ja",
+  );
+});
+
+test("Strong Traditional Chinese markers override a Japanese recognizer", () => {
+  assert.equal(
+    detect(
+      [{ text: "我們再見吧", score: 0.99, h: 22 }],
+      ["ja", "zh-Hant"],
+      "ja",
+    ).lang,
+    "zh-Hant",
   );
 });

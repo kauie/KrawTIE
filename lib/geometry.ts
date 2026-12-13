@@ -62,7 +62,15 @@ export function group(input: Line[], lang: Lang, manual = false) {
     });
     if (left)
       Object.assign(left, union([left, word]), {
-        text: left.text + (lang === "ko" ? " " : "") + word.text,
+        score: Math.min(left.score, word.score),
+        text:
+          left.text +
+          (lang === "ko" &&
+          word.x - left.x - left.w > 0.12 * left.h &&
+          !/^[!?.,]/.test(word.text)
+            ? " "
+            : "") +
+          word.text,
       });
     else rows.push({ ...word });
   }
@@ -82,6 +90,7 @@ export function group(input: Line[], lang: Lang, manual = false) {
     g.sort((a, b) => (v ? b.x - a.x : a.y - b.y));
     return {
       ...union(g),
+      score: Math.min(...g.map((l) => l.score)),
       text: g.map((a) => a.text.trim()).join(lang === "ko" ? " " : ""),
     };
   });

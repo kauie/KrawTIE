@@ -4,6 +4,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 
 const { context, worker, base, page } = await launch();
+context.on("console", (m) => {
+  if (m.type() === "warning") console.log(m.text().slice(0, 260));
+});
 const server = http.createServer((_, res) => {
   res.setHeader("Content-Type", "text/html;charset=utf-8");
   res.end(
@@ -80,6 +83,13 @@ try {
       (await chrome.tabs.query({ active: true, currentWindow: true }))[0],
   );
   assert.equal(tab.url, comic.url());
+  if (process.env.TURBO)
+    await worker.evaluate(async () => {
+      const { prefs } = await chrome.storage.local.get("prefs");
+      await chrome.storage.local.set({
+        prefs: { ...prefs, speed: "turbo", auto: true, monitor: true },
+      });
+    });
   const act = (action) =>
     page.evaluate(
       ([action, id]) =>
@@ -101,7 +111,7 @@ try {
       .filter((x) => x.text);
   };
   async function until(check) {
-    const deadline = Date.now() + 60000;
+    const deadline = Date.now() + (process.env.LIVE ? 20000 : 60000);
     while (Date.now() < deadline) {
       const result = await check();
       if (result) return result;
@@ -109,19 +119,63 @@ try {
     }
     throw Error(JSON.stringify([await act("status"), await rendered()]));
   }
-  const dialogue = async () =>
-    until(async () => (await rendered()).find((a) => /[a-z]/i.test(a.text)));
+
   // Only already loaded pages are tested offline. No network fallback is possible.
   await worker.evaluate((id) => chrome.tabs.setZoom(id, 1), tab.id);
   await context.setOffline(true);
 
-  for (let i = 0; i < 2; i++) {
+  if (process.env.LIVE) {
+    const times = [];
+    await act("start");
+    for (const i of [0, 3, 4, 6, 8]) {
+      const before = Date.now();
+      await comic.evaluate((y) => {
+        scrollTo(0, y);
+        return new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => resolve(true)),
+          ),
+        );
+      }, 900 * i);
+      await until(async () =>
+        (await rendered()).some(
+          (b) =>
+            /hello|thank/i.test(b.text) &&
+            Math.abs(b.rect[1] - (300 + 900 * i)) < 80,
+        ),
+      );
+      times.push(Date.now() - before);
+    }
+    console.log("Visible dialogue after scroll, ms", times);
+    await act("stop");
+    await comic.evaluate(() => scrollTo(0, 0));
+  }
+  if (process.env.CANCEL) {
+    await act("chapter");
+    await until(async () => (await rendered()).some((b) => b.text === "Pause"));
+    await act("cancelChapter");
+    assert.equal((await act("status")).chapter, false);
+    console.log("Canceled scan");
+  }
+  if (process.env.FALLBACK)
+    await comic.evaluate(() => {
+      document.querySelector("canvas").style.transform = "translateX(0px)";
+    });
+  for (let i = 0; !process.env.LIVE && i < 2; i++) {
     const start = Date.now();
     await act("chapter");
     await until(async () => !(await act("status")).chapter);
     const state = await act("status");
-    console.log("chapter", i, Date.now() - start, state.status, state.count);
-    assert(state.count >= 10);
+    console.log(
+      "chapter",
+      i,
+      Date.now() - start,
+      state.status,
+      state.count,
+      state.metrics,
+      state.options.speed,
+    );
+    assert.equal(state.count, 10);
     assert.equal(await comic.evaluate(() => scrollY), 0);
     await sleep(700);
   }

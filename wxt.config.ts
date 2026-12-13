@@ -9,6 +9,12 @@ export default defineConfig({
     plugins: [
       { name: "opencv-static", enforce: "pre", transform: staticBindings },
     ],
+    worker: {
+      format: "es",
+      plugins: () => [
+        { name: "worker-opencv", enforce: "pre", transform: staticBindings },
+      ],
+    },
     resolve: {
       alias: [
         {

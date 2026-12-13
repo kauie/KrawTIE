@@ -18,13 +18,11 @@ try {
     await page.getByText("Trusted sources & offline import").count(),
     0,
   );
-  await page
-    .getByLabel("Import language packs")
-    .setInputFiles({
-      name: "test.bin",
-      mimeType: "application/octet-stream",
-      buffer: Buffer.from("raw"),
-    });
+  await page.getByLabel("Import language packs").setInputFiles({
+    name: "test.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("raw"),
+  });
   await page.getByText(/Choose a .ktpack/).waitFor();
   await context.setOffline(true);
   await page.getByText("Read panel").click();
@@ -49,8 +47,10 @@ try {
   console.log("Korean to Spanish", answer);
   assert(answer.length > 1 && !/[가-힣]/.test(answer));
   await page.getByText("Dictionary", { exact: true }).click();
-  await page.locator("form input").nth(0).fill("다시 만나자");
-  await page.locator("form input").nth(1).fill("Mi amigo");
+  await page.getByLabel("Original text", { exact: true }).fill("다시 만나자");
+  await page
+    .getByLabel("Preferred translation", { exact: true })
+    .fill("Mi amigo");
   await page.getByText("Save entry").click();
   await page.getByText("Saved entries (1)").waitFor();
   await page.getByText("Languages", { exact: true }).click();
@@ -61,9 +61,14 @@ try {
   await page.locator("html[data-theme=dark]").waitFor();
   await page.getByLabel("Dialogue font").selectOption("bold");
   await page.getByLabel("Performance").selectOption("fast");
-  await page.waitForFunction(async () => (await chrome.storage.local.get("prefs")).prefs?.speed === "fast");
+  await page.waitForFunction(
+    async () =>
+      (await chrome.storage.local.get("prefs")).prefs?.speed === "fast",
+  );
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('[aria-label="Translate to"]')?.value === "es");
+  await page.waitForFunction(
+    () => document.querySelector('[aria-label="Translate to"]')?.value === "es",
+  );
   await page.getByText("Reading", { exact: true }).click();
   assert.equal(await page.getByLabel("Performance").inputValue(), "fast");
   assert.equal(await page.getByLabel("Dialogue font").inputValue(), "bold");

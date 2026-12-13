@@ -1,4 +1,4 @@
-import { resource, inExtension } from "./paths";
+import { resource } from "./paths";
 import raw from "./catalog.json";
 import { languages, type Lang, type Options } from "./shared";
 type Asset = { type: string; url: string; hash: string; size: number };
@@ -160,7 +160,10 @@ export async function importFiles(selected: File[]) {
       let pos = header.length + 1;
       for (const k of keys)
         for (const f of catalog[k].files) {
-          const chunk = file.slice(pos, pos + f.size);
+          // Keep an independent copy so a worker can read it after the picker closes.
+          const chunk = new Blob([
+            await file.slice(pos, pos + f.size).arrayBuffer(),
+          ]);
           if (chunk.size !== f.size || (await sha(chunk)) !== f.hash)
             throw Error("Pack verification failed. Download a fresh copy.");
           if (!included.has(f.hash) && !seen.has(f.hash)) {

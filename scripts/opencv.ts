@@ -2,13 +2,21 @@
 // closures instead, keeping MV3's default ban on dynamic JS in every page.
 export function staticBindings(source: string, id: string) {
   const path = id.replaceAll("\\", "/");
-  // The optional worker bundles a second copy of OpenCV. OCR always runs
-  // directly in our offscreen document.
+  // Use our own worker pool. Feed OpenCV pixels without relying on DOM APIs.
   if (path.endsWith("/@paddleocr/paddleocr-js/dist/index.mjs")) {
-    return source.replace(
-      /return \(\(\) => \{ const _w = new URL\([^]*?\}\); \}\)\(\);/,
-      'throw Error("KrawTIE uses document mode only")',
-    );
+    return source
+      .replaceAll(
+        'document.createElement("canvas")',
+        "new OffscreenCanvas(1,1)",
+      )
+      .replace(
+        "cv.imread(canvas)",
+        "cv.matFromImageData(ctx.getImageData(0,0,canvas.width,canvas.height))",
+      )
+      .replace(
+        /return \(\(\) => \{ const _w = new URL\([^]*?\}\); \}\)\(\);/,
+        'throw Error("KrawTIE uses document mode only")',
+      );
   }
   if (!path.endsWith("/@techstark/opencv-js/dist/opencv.js")) return;
   function replace(name: string, end: string, body: string) {

@@ -228,6 +228,7 @@ function Dictionary({ o }: { o: Options }) {
             if (!r.value.trim() || !r.from.trim()) return;
             await saveRule({
               ...r,
+              series: r.series?.trim(),
               from: r.from.trim(),
               value: r.value.trim(),
             });
@@ -251,6 +252,15 @@ function Dictionary({ o }: { o: Options }) {
               <option value="name">Character name</option>
               <option value="line">Full correction</option>
             </select>
+          </label>
+          <label>
+            Series (optional)
+            <input
+              maxLength={80}
+              placeholder="All series"
+              value={r.series || ""}
+              onChange={(e) => edit({ ...r, series: e.target.value })}
+            />
           </label>
           <label>
             Original text
@@ -289,6 +299,7 @@ function Dictionary({ o }: { o: Options }) {
                 {label(x.src)} → {label(x.to)} ·{" "}
                 {x.kind === "line" ? "Correction" : "Name"}
               </small>
+              {x.series && "[" + x.series + "] "}
               {x.from} → {x.value}
             </button>
             <button
@@ -389,6 +400,9 @@ function Setup() {
                   disabled={!count}
                   onClick={async () => {
                     await clearCache();
+                    await chrome.runtime
+                      .sendMessage({ to: "ocr", release: true })
+                      .catch(() => {});
                     await refresh();
                   }}
                 >
@@ -430,6 +444,17 @@ function Setup() {
                 </select>
               </label>
               <Speed o={o} save={save} />
+              <label className="row key">
+                Active series
+                <input
+                  type="text"
+                  maxLength={80}
+                  placeholder="Global glossary"
+                  key={site}
+                  defaultValue={o.series}
+                  onBlur={(e) => save({ ...o, series: e.target.value.trim() })}
+                />
+              </label>
               {(
                 [
                   ["auto", "Detect installed languages"],
@@ -438,6 +463,12 @@ function Setup() {
                     "Stop on English pages when reading in English",
                   ],
                   ["reading", "Hide site menus and sidebars"],
+                  ["confidence", "Mark uncertain text with a dotted outline"],
+                  ["monitor", "Show speed and cache hits while reading"],
+                  [
+                    "rememberPosition",
+                    "Resume at my last position on this page",
+                  ],
                 ] as const
               ).map(([k, text]) => (
                 <label key={k} className="key row">
@@ -456,6 +487,19 @@ function Setup() {
             </section>
             <section>
               <h2>Remembered sites</h2>
+              <button
+                className="secondary"
+                onClick={async (e) => {
+                  const btn = e.currentTarget;
+                  const keys = Object.keys(
+                    await chrome.storage.local.get(null),
+                  ).filter((k) => k.startsWith("position:"));
+                  await chrome.storage.local.remove(keys);
+                  btn.textContent = "Positions cleared";
+                }}
+              >
+                Clear reading positions
+              </button>
               {!sites.length && (
                 <p>
                   Turn on Remember site in the popup to save that site’s
@@ -500,9 +544,9 @@ function Setup() {
             <section>
               <h2>Entire chapter</h2>
               <p>
-                On a vertical reader, this scrolls through the current page and
-                returns to your place. Keep the tab in front. Scroll manually or
-                press Esc to stop.
+                KrawTIE reads loaded comic images directly when possible. On
+                other pages it scrolls through the chapter and returns to your
+                place. Keep the tab in front and press Esc to cancel.
               </p>
             </section>
           </div>

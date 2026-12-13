@@ -1,5 +1,5 @@
-import { resource, inExtension } from "./paths";
-import { detect, personalize } from "./detect";
+import { resource } from "./paths";
+import { detect, personalize, modelInput } from "./detect";
 import { asset, installed, list, ids, has } from "./packs";
 import { bundled } from "./bundled";
 import { PaddleOCR } from "@paddleocr/paddleocr-js";
@@ -18,6 +18,7 @@ import { record, cacheKey } from "./cache";
 
 let model: Awaited<ReturnType<typeof PaddleOCR.create>> | undefined;
 let currentModel = "";
+const hot = new Map<string, NonNullable<typeof model>>();
 let translator: Engine | undefined;
 let translating: Lang | undefined,
   output: Engine | undefined,
@@ -26,13 +27,14 @@ export async function release() {
   translator?.destroy();
   output?.destroy();
   output = translator = undefined;
-  const old = model;
+  const old = new Set([...hot.values(), model]);
+  hot.clear();
   model = undefined;
   recent.clear();
-  mobileTranslations.clear();
-  await old?.dispose();
+  for (const m of old) await m?.dispose();
 }
-const mobileTranslations = new Map<string, string>();
+
+const partial = new WeakSet<Line[]>();
 const recent = new Map<string, Line[]>();
 
 async function recognize(
@@ -40,13 +42,18 @@ async function recognize(
   lang: Lang,
   key: string,
   force = false,
+  turbo = false,
 ) {
   if (!force && recent.has(key)) return recent.get(key)!;
   const det = "PP-OCRv5_mobile_det";
   const rec = (lang === "ko" ? "korean_" : "") + "PP-OCRv5_mobile_rec";
   const modelUrl = (id: string) => resource("models/" + id + ".tar");
+  if (hot.has(rec)) {
+    model = hot.get(rec);
+    currentModel = rec;
+  }
   if (!model || rec !== currentModel) {
-    await model?.dispose();
+    if (model && !hot.has(currentModel)) await model.dispose();
     model = undefined;
     const data = await asset(lang === "ko" ? "kr" : "cjk", "ocr");
     model = await PaddleOCR.create({
@@ -58,7 +65,7 @@ async function recognize(
       textRecognitionModelAsset: { url: modelUrl(rec) },
       textDetLimitType: "max",
       textDetLimitSideLen: 1280,
-      textRecScoreThresh: 0.2,
+      textRecScoreThresh: 0,
       ortOptions: {
         backend: "wasm",
         numThreads: 1,
@@ -67,7 +74,9 @@ async function recognize(
     });
     currentModel = rec;
   }
-  const [data] = await model.predict(canvas);
+  if (turbo) hot.set(rec, model);
+  const image = await createImageBitmap(canvas);
+  const [data] = await model.predict(image).finally(() => image.close());
   const lines = data.items.map(({ poly, text, score }) => {
     const xs = poly.map((p) => p[0]),
       ys = poly.map((p) => p[1]);
@@ -82,51 +91,160 @@ async function recognize(
       h: Math.max(...ys) - y,
     };
   });
+  if (data.metrics.detectedBoxes > lines.length) partial.add(lines);
   recent.set(key, lines);
   if (recent.size > 64) recent.delete(recent.keys().next().value!);
   return lines;
 }
 
-async function translate(lang: Lang, text: string, to: string, force = false) {
-  if (lang === to) return { en: text, hit: true };
-  const key = inExtension
-    ? await cacheKey(lang, text, to)
-    : JSON.stringify([lang, to, text]);
-  if (typeof key === "string" && !force) {
-    const saved = mobileTranslations.get(key);
-    if (saved) {
-      mobileTranslations.delete(key);
-      mobileTranslations.set(key, saved);
-      return { en: saved, hit: true };
+async function translateBatch(
+  lang: Lang,
+  input: string[],
+  to: string,
+  force = false,
+) {
+  const texts = [...new Set(input.map((t) => modelInput(lang, t)))];
+  const values = new Map<string, string>();
+  let hits = 0;
+  if (lang === to)
+    return { values: new Map(texts.map((t) => [t, t])), hits: texts.length };
+  const entries = await Promise.all(
+    texts.map(async (text) => ({ text, key: await cacheKey(lang, text, to) })),
+  );
+  if (!force)
+    await Promise.all(
+      entries.map(async ({ text, key }) => {
+        const hit = await record("readonly", (s) => s.get(key)).catch(
+          () => undefined,
+        );
+        if (hit) {
+          values.set(text, hit);
+          hits++;
+        }
+      }),
+    );
+  const missing = entries.filter((e) => !values.has(e.text));
+  if (missing.length) {
+    if (!translator || translating !== lang) {
+      translator?.destroy();
+      translator = undefined;
+      translator = await bundled(lang, "en");
+      translating = lang;
+    }
+    if (dest !== to) {
+      output?.destroy();
+      output = undefined;
+      dest = to;
+    }
+    for (let i = 0; i < missing.length; i += 16) {
+      const batch = missing.slice(i, i + 16);
+      let results = await translator.batch(batch.map((e) => e.text));
+      if (to !== "en") {
+        output ??= await bundled("en", to);
+        results = await output.batch(results);
+      }
+      await Promise.all(
+        batch.map(async ({ text, key }, i) => {
+          const value = results[i];
+          values.set(text, value);
+          if (value)
+            await record("readwrite", (s) => s.put(value, key)).catch(() => {});
+        }),
+      );
     }
   }
-  if (inExtension && !force) {
-    const saved = await record("readonly", (s) => s.get(key)).catch(() => null);
-    if (saved) return { en: saved as string, hit: true };
+  return { values, hits };
+}
+function makeCanvas() {
+  return typeof document === "undefined"
+    ? (new OffscreenCanvas(1, 1) as unknown as HTMLCanvasElement)
+    : document.createElement("canvas");
+}
+function overlap(a: Rect, b: Rect) {
+  const intersect = (x: number, w: number, y: number, h: number) =>
+    Math.max(0, Math.min(x + w, y + h) - Math.max(x, y));
+  return (
+    (intersect(a.x, a.w, b.x, b.w) * intersect(a.y, a.h, b.y, b.h)) /
+    Math.max(1, Math.min(a.w * a.h, b.w * b.h))
+  );
+}
+// Limit the second pass to small or weak detections. A high-confidence
+// candidate must still contain the expected script and fit the same region.
+async function refine(
+  canvas: HTMLCanvasElement,
+  lines: Line[],
+  lang: Lang,
+  key: string,
+  force: boolean,
+  turbo: boolean,
+) {
+  const out = lines.slice();
+  const suspect = (l: Line) =>
+    !force && l.text.trim().length === 1 && l.w > 2 * l.h && l.score < 0.91;
+  const targets = lines
+    .filter(
+      (l) =>
+        l.score >= 0.25 &&
+        (suspect(l) ||
+          l.score < 0.78 ||
+          (Math.min(l.h, l.w) < 18 && l.score < 0.94)) &&
+        l.w > 3 &&
+        l.h > 3,
+    )
+    .sort((a, b) => a.score - b.score)
+    .slice(0, turbo ? 5 : 2);
+  for (const a of targets) {
+    const pad = Math.max(6, Math.min(a.w, a.h) * 0.35);
+    const x = Math.max(0, Math.floor(a.x - pad)),
+      y = Math.max(0, Math.floor(a.y - pad));
+    const w = Math.min(canvas.width - x, Math.ceil(a.w + pad * 2)),
+      h = Math.min(canvas.height - y, Math.ceil(a.h + pad * 2));
+    const scale = Math.min(3, 880 / Math.max(w, h));
+    if (scale < 1.15 || w <= 0 || h <= 0) continue;
+    const crop = makeCanvas();
+    crop.width = Math.round(w * scale);
+    crop.height = Math.round(h * scale);
+    const c = crop.getContext("2d")!;
+    c.filter =
+      (background(canvas.getContext("2d")!, a).dark ? "invert(1) " : "") +
+      "grayscale(1) contrast(1.5)";
+    c.drawImage(canvas, x, y, w, h, 0, 0, crop.width, crop.height);
+    const candidates = await recognize(
+      crop,
+      lang,
+      key + ":" + lang + ":" + [x, y, w, h],
+      force,
+      turbo,
+    );
+    const improved = candidates
+      .map((b) => ({
+        ...b,
+        x: x + b.x / scale,
+        y: y + b.y / scale,
+        w: b.w / scale,
+        h: b.h / scale,
+      }))
+      .filter(
+        (b) =>
+          b.score > Math.max(0.62, a.score + 0.05) &&
+          overlap(a, b) > 0.65 &&
+          b.text.length >= a.text.length * 0.65 &&
+          (lang === "ko" ? /[가-힣]/ : /[ぁ-ヿ一-鿿]/).test(b.text),
+      )
+      .sort((a, b) => b.score - a.score)[0];
+    if (improved)
+      out[lines.indexOf(a)] = {
+        ...a,
+        score: improved.score,
+        text: improved.text,
+      };
+    else if (
+      suspect(a) &&
+      !candidates.some((b) => b.text.trim() === a.text.trim() && b.score > 0.56)
+    )
+      out[lines.indexOf(a)] = { ...a, score: 0 };
   }
-  if (!translator || translating !== lang) {
-    translator?.destroy();
-    translator = undefined;
-    translator = await bundled(lang, "en");
-    translating = lang;
-  }
-  let en = (await translator.translate(text)).trim();
-  if (dest !== to) {
-    output?.destroy();
-    output = undefined;
-    dest = to;
-  }
-  if (to !== "en" && en) {
-    output ??= await bundled("en", to);
-    en = (await output.translate(en)).trim();
-  }
-  if (typeof key === "string" && en) {
-    mobileTranslations.set(key, en);
-    if (mobileTranslations.size > 256)
-      mobileTranslations.delete(mobileTranslations.keys().next().value!);
-  } else if (en)
-    await record("readwrite", (s) => s.put(en, key)).catch(() => {});
-  return { en, hit: false };
+  return out;
 }
 function background(ctx: CanvasRenderingContext2D, r: Rect) {
   const x = Math.max(0, Math.floor(r.x) - 2),
@@ -203,7 +321,7 @@ export async function processFrame(
     Math.max(ratioX, ratioY) <= frame.dpr + 0.005;
   const sx = cropped ? frame.dpr! : ratioX,
     sy = cropped ? frame.dpr! : ratioY;
-  const canvas = document.createElement("canvas");
+  const canvas = makeCanvas();
   const scale = Math.min(
     1600 / Math.max(area.w, area.h),
     manual ? Math.max(2, sx) : sx,
@@ -245,34 +363,68 @@ export async function processFrame(
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
-  let lines = await recognize(canvas, lang, key, force);
+  const turbo = o.speed === "turbo";
+  let secondary: Line[] = [],
+    secondLang = lang;
+  let lines = await recognize(canvas, lang, key, force, turbo);
   let guess = detect(lines, choices, lang);
+  const ambiguous =
+    (turbo || o.speed === "adaptive") &&
+    (partial.has(lines) ||
+      lines.some(
+        (l) => l.score < 0.82 || (lang === "ko" && !/[가-힣]/.test(l.text)),
+      ));
   const alternate = choices.find((l) => (l === "ko") !== (lang === "ko"));
   if (
     o.auto &&
     alternate &&
     !(
       guess.confidence >= 3 &&
-      guess.lang === "ko" &&
-      lang === "ko" &&
-      lines.some((l) => l.score > 0.95 && /[가-힣]{3}/.test(l.text))
+      guess.lang === lang &&
+      !ambiguous &&
+      lines.every((l) => l.score > 0.9) &&
+      lines.some(
+        (l) =>
+          l.score > 0.95 &&
+          (lang === "ko" ? /[가-힣]{3}/ : /[ぁ-ヿ]{2}/).test(l.text),
+      )
     ) &&
-    !guess.english &&
-    ((guess.confidence > 0 && guess.confidence < 2) ||
+    (!guess.english || partial.has(lines)) &&
+    (ambiguous ||
+      (turbo && lines.length === 0 && !frame.locked) ||
+      (guess.confidence > 0 && guess.confidence < 2) ||
       frame.force ||
       (!frame.strip && !frame.area && !frame.locked) ||
+      (turbo && lines.some((l) => l.score < 0.8)) ||
       (!guess.confidence && lines.length > 0))
   ) {
-    const extra = await recognize(canvas, alternate, key + alternate, force);
+    const extra = await recognize(
+      canvas,
+      alternate,
+      key + alternate,
+      force,
+      turbo,
+    );
     const other = detect(extra, choices, alternate);
     if (other.confidence > guess.confidence) {
+      secondary = lines;
+      secondLang = lang;
       lines = extra;
       lang = alternate;
       guess = other;
+    } else {
+      secondary = extra;
+      secondLang = alternate;
     }
   }
   if (o.auto && choices.includes(guess.lang)) lang = guess.lang;
-  if (!manual && o.stopEnglish && o.to === "en" && guess.english)
+  if (
+    !manual &&
+    o.stopEnglish &&
+    o.to === "en" &&
+    guess.english &&
+    !secondary.some((l) => l.score > 0.65 && /[가-힣ぁ-ヿ一-鿿]/.test(l.text))
+  )
     return {
       blocks: [],
       english: true,
@@ -283,53 +435,91 @@ export async function processFrame(
     !manual &&
     !guess.confidence &&
     !guess.english &&
-    canvas.width < 1100 &&
+    (canvas.width < 1100 || turbo) &&
     !frame.strip
   ) {
     ctx.globalCompositeOperation = "difference";
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const inverse = await recognize(canvas, lang, key + "negative", force);
+    const inverse = await recognize(
+      canvas,
+      lang,
+      key + "negative",
+      force,
+      turbo,
+    );
     if (detect(inverse, choices, lang).confidence > 0) lines = inverse;
   }
   if (ctx.globalCompositeOperation === "difference") {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "source-over";
   }
-  const groups = group(lines, lang, manual);
+  if (o.speed !== "eco" || force)
+    lines = await refine(canvas, lines, lang, key, !!force, turbo);
+  const groups = group(lines, lang, manual).map((g) => ({ ...g, lang }));
+  if (o.auto && !manual && secondary.length) {
+    for (const g of group(secondary, secondLang)) {
+      if (
+        g.score < 0.84 ||
+        !(secondLang === "ko" ? /[가-힣]{2}/u : /[ぁ-ヿ]/u).test(g.text)
+      )
+        continue;
+      const same = groups.findIndex((b) => overlap(b, g) > 0.42);
+      if (same < 0) groups.push({ ...g, lang: secondLang });
+      else if (groups[same].score + 0.08 < g.score)
+        groups[same] = { ...g, lang: secondLang };
+    }
+  }
   const blocks: Block[] = [];
   let hits = 0,
     warning: string | undefined;
-  for (const g of groups) {
-    let en = "";
-    if (!warning) {
-      try {
-        en = await personalize(
-          g.text,
-          (frame.rules || []).filter((r) => r.src === lang && r.to === o.to),
-          async (value) => {
-            const tr = await translate(lang, value, o.to, force);
-            if (tr.hit) hits++;
-            return tr.en;
-          },
-        );
-      } catch (e) {
-        translator?.destroy();
-        translator = undefined;
-        if (!preview) throw e;
-        warning =
-          "Translation error. " + (e instanceof Error ? e.message : String(e));
-      }
+  for (const src of new Set(groups.map((g) => g.lang))) {
+    const subset = groups.filter((g) => g.lang === src);
+    const rs = (frame.rules || [])
+      .filter(
+        (r) =>
+          r.src === src &&
+          r.to === o.to &&
+          (!r.series || r.series === o.series),
+      )
+      .sort((a, b) => Number(!!b.series) - Number(!!a.series));
+    const parts: string[] = [];
+    for (const g of subset)
+      await personalize(g.text, rs, async (t) => {
+        parts.push(t);
+        return "";
+      });
+    let values = new Map<string, string>();
+    try {
+      const r = await translateBatch(src, parts, o.to, force);
+      values = r.values;
+      hits += r.hits;
+    } catch (e) {
+      translator?.destroy();
+      translator = undefined;
+      output?.destroy();
+      output = undefined;
+      if (!preview) throw e;
+      warning =
+        "Translation error. " + (e instanceof Error ? e.message : String(e));
     }
-    const { box, color, dark } = background(ctx, g);
-    blocks.push({
-      ...toScreen(box, area, canvas.width, canvas.height),
-      source: lang,
-      text: g.text,
-      en,
-      color,
-      dark,
-    });
+    for (const g of subset) {
+      const en = await personalize(
+        g.text,
+        rs,
+        async (t) => values.get(modelInput(src, t)) || "",
+      );
+      const { box, color, dark } = background(ctx, g);
+      blocks.push({
+        ...toScreen(box, area, canvas.width, canvas.height),
+        source: src,
+        text: g.text,
+        en,
+        color,
+        dark,
+        score: g.score,
+      });
+    }
   }
   return {
     blocks,

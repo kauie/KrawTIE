@@ -3,10 +3,7 @@ import { launch } from "./launch.mjs";
 import { install } from "./import.mjs";
 const { page, context } = await launch();
 try {
-  await install(page, [
-    "Chinese-Simplified",
-    "Chinese-Traditional",
-  ]);
+  await install(page, ["Chinese-Simplified", "Chinese-Traditional"]);
   for (const [lang, text] of [
     ["ko", "다시 만나자"],
     ["ja", "また会おう"],
@@ -14,7 +11,7 @@ try {
     ["zh-Hant", "我們再見吧"],
   ]) {
     const r = await page.evaluate(
-      async ([lang, text]) => {
+      async ([lang, text, turbo]) => {
         const c = document.createElement("canvas");
         c.width = 740;
         c.height = 380;
@@ -37,7 +34,12 @@ try {
             width: 740,
             height: 380,
             lang: "ko",
-            options: { lang: "ko", auto: true, to: "en" },
+            options: {
+              lang: "ko",
+              auto: true,
+              to: "en",
+              speed: turbo ? "turbo" : "adaptive",
+            },
           },
         });
         return [
@@ -48,7 +50,7 @@ try {
           r.warning,
         ];
       },
-      [lang, text],
+      [lang, text, !!process.env.TURBO],
     );
     console.log(lang, r);
     assert.equal(r[0], lang);

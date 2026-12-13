@@ -15,17 +15,17 @@ export async function bundled(from: string, to: string): Promise<Engine> {
   ): Promise<T> {
     return new Promise((resolve, reject) => {
       const id = ++sequence;
-      const timeout = window.setTimeout(
+      const timeout = globalThis.setTimeout(
         () => reject(Error("Local translator timed out. Try again.")),
         30000,
       );
       worker.onerror = (e) => {
-        window.clearTimeout(timeout);
+        globalThis.clearTimeout(timeout);
         reject(Error(e.message || "Translator worker failed to load."));
       };
       worker.onmessage = ({ data }) => {
         if (data.id !== id) return;
-        window.clearTimeout(timeout);
+        globalThis.clearTimeout(timeout);
         if (data.error)
           reject(Error(data.error.message || "Translation failed."));
         else resolve(data.result);
@@ -54,17 +54,20 @@ export async function bundled(from: string, to: string): Promise<Engine> {
       buffers,
     );
     return {
-      async translate(text: string) {
-        const [result] = await call<{ target: { text: string } }[]>(
-          "translate",
-          [
-            {
-              models: [pair],
-              texts: [{ text, html: false, qualityScores: false }],
-            },
-          ],
-        );
-        return result.target.text;
+      async batch(texts: string[]) {
+        const result = await call<{ target: { text: string } }[]>("translate", [
+          {
+            models: [pair],
+            texts: texts.map((text) => ({
+              text,
+              html: false,
+              qualityScores: false,
+            })),
+          },
+        ]);
+        if (result.length !== texts.length)
+          throw Error("Incomplete translation batch");
+        return result.map((r) => r.target.text.trim());
       },
       destroy() {
         worker.terminate();

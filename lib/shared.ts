@@ -6,6 +6,7 @@ export const languages = {
 };
 export type Lang = keyof typeof languages;
 export const modes = {
+  turbo: "Reads ahead and checks uncertain text. High power use.",
   adaptive: "Balances speed and battery.",
   fast: "Scans during scrolling. Uses more power.",
   eco: "Waits until scrolling stops.",
@@ -25,6 +26,10 @@ export type Options = {
   font: keyof typeof fonts;
   reading: boolean;
   stopEnglish: boolean;
+  confidence: boolean;
+  monitor: boolean;
+  rememberPosition: boolean;
+  series: string;
 };
 export const defaults: Options = {
   lang: "ko",
@@ -35,10 +40,15 @@ export const defaults: Options = {
   font: "classic",
   reading: false,
   stopEnglish: true,
+  confidence: false,
+  monitor: false,
+  rememberPosition: false,
+  series: "",
 };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Line = Rect & { text: string; score: number };
 export type Block = Rect & {
+  score?: number;
   text: string;
   en: string;
   color: string;
@@ -46,6 +56,7 @@ export type Block = Rect & {
   source: Lang;
 };
 export type Rule = {
+  series?: string;
   kind: "name" | "line";
   src: Lang;
   to: string;
@@ -53,6 +64,7 @@ export type Rule = {
   value: string;
 };
 export type Frame = {
+  direct?: "ahead" | "visible";
   width: number;
   height: number;
   area?: Rect;
@@ -67,6 +79,7 @@ export type Frame = {
 };
 export type Result = {
   blocks: Block[];
+  workers?: number;
   elapsed: number;
   hits: number;
   warning?: string;
@@ -74,7 +87,7 @@ export type Result = {
   source?: Lang;
 };
 export type Engine = {
-  translate: (s: string) => Promise<string>;
+  batch: (texts: string[]) => Promise<string[]>;
   destroy: () => void;
 };
 export const errorText = (e: unknown) =>
@@ -107,6 +120,7 @@ export async function saveRule(rule: Rule) {
   const list = (await rules()).filter(
     (r) =>
       !(
+        (r.series || "") === (rule.series || "") &&
         r.kind === rule.kind &&
         r.src === rule.src &&
         r.to === rule.to &&

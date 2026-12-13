@@ -16,15 +16,9 @@ npm run pack
 The build reads Korean.ktpack and Japanese.ktpack from PACKS or the sibling Language packs folder, or retrieves the pinned files. It downloads the common PaddleOCR detector and checks its SHA-256 fingerprint. The build copies the local WASM runtimes, generates the icons and writes third-party notices. The unpacked extension and install ZIP are in .output. The pack script checks that no persistent reader host permissions or static content scripts slipped into the manifest, then compares each archived entry with its original bytes.
 
 
-## Build both packages on Windows
+## Release
 
-Install JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. Set ANDROID_HOME to your SDK directory. After installing dependencies, run `npm run release` to build the extension and locally signed Android preview. The script verifies both version numbers against package.json and saves both files under .output/release-v<version>.
-
-For the next patch, run `npm run release:patch` once, even if only one platform changed. If the build fails, retry with `npm run release` to keep that number. Neither command publishes files.
-
-Run **npm run test:frames** with JDK 17 to check scroll timing, masks, stale frames, blank screens and speed limits. After building, run **node tests/mobile.mjs** to check the live reader bridge, translation cache, forced retry, images and batches in a browser.
-
-On Android 10 and 11, deny and then grant overlay and capture permissions. Start full-screen sharing, switch between a browser and a comic reader, then scroll quickly and stop. Check that bubbles align, remain still and never translate themselves. Verify pause, retry, area selection and clearing. A protected screen should show no captured dialogue. Lock or rotate the phone to end the session. Check that the overlay and sharing indicator disappear and that restarting requires consent. Repeat with single-app sharing on Android 14+ and check that switching away hides overlays. Test the notification stop action separately.
+Run **npm run release** to type-check, run unit tests, build and verify the desktop ZIP. **npm run release:patch** increments the version first. Neither command publishes files.
 
 ## Browser tests
 
@@ -35,9 +29,15 @@ $env:BRAVE = 'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe
 $env:PACKS = (Resolve-Path '../Language packs').Path
 npm run browser
 node tests/auto.mjs
+node tests/dialogue.mjs
 node tests/chapter.mjs
 node tests/packs.mjs
 npm run benchmark
+$env:TURBO = "1"
+node tests/chapter.mjs
+npm run benchmark
+$env:FALLBACK = "1"
+node tests/chapter.mjs
 node tests/download.mjs
 ```
 
@@ -52,11 +52,11 @@ Alternatively set only CHROME=1, EDGE or GX, with the latter two pointing to the
 
 ## Results and limits
 
-In the Windows test environment the Brave benchmark found dialogue and produced a translation on 32 of 32 generated samples. The Korean group had one character error in 53 characters. Japanese and both Chinese groups matched the test strings. Mean warm processing time ranged from about 0.32 to 0.40 seconds by group, excluding tab capture. These samples use rendered text and simple backgrounds. They cannot predict results on real artwork or score translation quality.
+The chapter fixture uses ten generated Korean bubbles on one locally readable canvas. Compare the first run with the repeat in the same session. Set LIVE=1 to time visible dialogue while scrolling. FALLBACK=1 forces viewport capture with a CSS transform. Set EXTENDED=1 to expand the recognition set from 32 to 44 samples. The recognition benchmark counts character edits on synthetic panels, ignoring spaces. Selected keyword checks can catch obvious translation mistakes but cannot grade meaning or fluency.
 
 A separate check downloaded and verified all 57 English-to-destination models, then translated one English sentence with each in a Brave worker. It checked that the models could run. A sample Korean-to-Spanish translation showed repeated syllables. Proofread important dialogue, especially when translating through English.
 
-The browser tests use synthetic local pages. Complex readers, decorative lettering, delayed image loads and browser shortcuts still need hands-on testing. 
+The browser tests use synthetic local pages. Complex readers, decorative lettering, delayed image loads and browser shortcuts still need hands-on testing.
 
 ## Model files
 

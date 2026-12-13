@@ -54,10 +54,11 @@ function Popup() {
       });
       if (!tab?.id) throw Error("Open a comic tab first.");
       const key = siteKey(tab.url);
-      setSite(key);
-      if (key) keep(Boolean((await chrome.storage.local.get(key))[key]));
+      const saved = key && (await chrome.storage.local.get(key))[key];
       const s = await control("status", undefined, tab.id);
       set(s.running && s.options ? s.options : await prefs(key));
+      keep(Boolean(saved));
+      setSite(key);
       identify(tab.id);
       update(s);
       ready(await list());
@@ -148,6 +149,7 @@ function Popup() {
           </label>
         )}
       </div>
+      {o.series && <p className="message">Series · {o.series}</p>}
       {(error || state.status) && (
         <p className="message" role="status">
           {error || state.status}

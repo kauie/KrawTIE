@@ -1,3 +1,4 @@
+import { discover, pixels, validTile, type Tile } from "../lib/pages";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import {
   defaults,
@@ -71,6 +72,7 @@ export default defineContentScript({
       chapter,
       options,
       count: blocks.length,
+      metrics,
     });
     const pause = (ms: number) =>
       new Promise<void>((r) => window.setTimeout(r, ms));
@@ -119,6 +121,7 @@ export default defineContentScript({
         if (!input.value.trim()) return;
         await saveRule({
           kind: "line",
+          series: options.series.trim() || undefined,
           src: b.source,
           to: options.to,
           from: b.text,
@@ -149,7 +152,9 @@ export default defineContentScript({
       el.textContent = b.en;
       el.dir = "auto";
       el.style.fontFamily = font[options.font];
-      el.title = "Double-click for original · Right-click to correct";
+      el.title = b.text + " · Right-click to correct";
+      if (options.confidence && (b.score ?? 1) < 0.8)
+        el.style.outline = "2px dotted #e65d2e";
       const w = Math.min(innerWidth, Math.max(48, b.w + 6)),
         h = Math.min(innerHeight, Math.max(22, b.h + 5));
       const pos = (width: number, height: number) =>
@@ -249,6 +254,8 @@ export default defineContentScript({
     }
     function invalidate() {
       revision++;
+      report.hidden = true;
+      void send({ type: "cancel", generation: revision }).catch(() => {});
       serial++;
       clearTimeout(timer);
       pending = false;
@@ -303,6 +310,253 @@ export default defineContentScript({
       if (bottom - top < h * 0.88)
         return { x: 0, y: top, w: innerWidth, h: bottom - top };
     }
+    const report = document.createElement("div");
+    report.style.cssText =
+      "position:absolute;bottom:8px;right:8px;background:#191d24ed;color:#fff;padding:5px 9px;border-radius:6px;font:12px system-ui";
+    report.hidden = true;
+    root.append(report);
+    let metrics = "";
+    function stats(r: Result) {
+      metrics =
+        Math.round(r.elapsed) +
+        " ms · " +
+        r.hits +
+        " cached · " +
+        (r.workers || 1) +
+        " worker" +
+        (r.workers === 1 ? "" : "s");
+      report.textContent = metrics;
+      report.hidden = !options.monitor;
+    }
+    async function positionKey() {
+      const bytes = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(location.href),
+      );
+      return "position:" + Array.from(new Uint8Array(bytes)).join(".");
+    }
+    let savedTimer = 0;
+    function remember() {
+      if (
+        !running ||
+        chapter ||
+        !options.rememberPosition ||
+        chrome.extension.inIncognitoContext
+      )
+        return;
+      clearTimeout(savedTimer);
+      const y = scrollY;
+      savedTimer = window.setTimeout(async () => {
+        if (options.rememberPosition && location.href === url)
+          await chrome.storage.local.set({ [await positionKey()]: y });
+      }, 300);
+    }
+    async function resume() {
+      const start = scrollY,
+        current = location.href,
+        key = await positionKey();
+      const value = (await chrome.storage.local.get(key))[key];
+      if (
+        running &&
+        options.rememberPosition &&
+        !chapter &&
+        location.href === current &&
+        scrollY === start &&
+        typeof value === "number"
+      )
+        window.scrollTo({ top: value, behavior: "instant" });
+    }
+    const inflight = new Set<string>();
+    function covered(t: Tile) {
+      return intervals.some(
+        ([a, b]) => a <= t.top + 1 && b >= t.top + t.height - 1,
+      );
+    }
+    async function readTile(t: Tile, version: number, ahead: boolean) {
+      if (
+        version !== revision ||
+        !running ||
+        document.hidden ||
+        location.href !== url
+      )
+        return false;
+      const key = [version, t.left, t.top, t.width, t.height].join("/");
+      if (inflight.has(key)) return true;
+      inflight.add(key);
+      try {
+        const image = pixels(t);
+        if (!image) return false;
+        const r = await send<Result>({
+          type: "tile",
+          generation: version,
+          frame: {
+            width: t.width,
+            height: t.height,
+            image,
+            options,
+            lang: source || options.lang,
+            locked: !!source,
+            direct: ahead ? "ahead" : "visible",
+          },
+        });
+        if (
+          version !== revision ||
+          !running ||
+          document.hidden ||
+          location.href !== url ||
+          !validTile(t)
+        )
+          return false;
+        if (r.english) {
+          if (!ahead && !source && options.stopEnglish && options.to === "en")
+            stop("English dialogue detected. Translation stopped.");
+          return false;
+        }
+        if (r.source) source = r.source;
+        const incoming = r.blocks.map((b) => ({
+          ...b,
+          x: b.x + t.left,
+          y: b.y + t.top,
+        }));
+        // Keep the more complete reading when an overlap cuts a bubble in two.
+        for (const b of incoming) {
+          const i = blocks.findIndex(
+            (a) =>
+              Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) >
+                0.55 * Math.min(a.w, b.w) &&
+              Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) >
+                0.5 * Math.min(a.h, b.h),
+          );
+          if (i < 0) blocks.push(b);
+          else if (
+            blocks[i].text.length < b.text.length ||
+            (blocks[i].text.length === b.text.length &&
+              (blocks[i].score || 0) < (b.score || 0))
+          )
+            blocks[i] = b;
+        }
+        if (blocks.length > 3500) {
+          blocks = blocks.slice(-3000);
+          intervals = [];
+        }
+        cover(t.top, t.top + t.height);
+        stats(r);
+        render();
+        if (!chapter && !ahead)
+          status =
+            (source ? languages[source] + " · " : "") +
+            r.blocks.length +
+            " translated";
+        return true;
+      } catch {
+        return false;
+      } finally {
+        inflight.delete(key);
+      }
+    }
+    function lookAhead(version: number) {
+      if (
+        !running ||
+        chapter ||
+        area ||
+        document.hidden ||
+        revision !== version ||
+        options.speed !== "turbo"
+      )
+        return;
+      const limit = Math.min(
+        3,
+        Math.max(1, Math.floor(navigator.hardwareConcurrency / 3)),
+      );
+      if (inflight.size >= limit) return;
+      for (const tile of discover(false)) {
+        if (
+          tile.top < scrollY + innerHeight ||
+          tile.top > scrollY + innerHeight * 3.75 ||
+          covered(tile)
+        )
+          continue;
+        void readTile(tile, version, true);
+        if (inflight.size >= limit) break;
+      }
+    }
+    async function directView(version: number) {
+      const visible = discover(false).filter(
+        (t) =>
+          t.top + t.height > scrollY &&
+          t.top < scrollY + innerHeight &&
+          !covered(t),
+      );
+      if (!visible.length || visible.length > 4) return false;
+      const full = visible.find(
+        (t) => t.top <= scrollY && t.top + t.height >= scrollY + innerHeight,
+      );
+      if (full) visible.splice(0, visible.length, full);
+      const jobs = visible.map((t) => readTile(t, version, false));
+      // Give visible work first choice of worker, then fill idle slots before scrolling.
+      if (inflight.size) window.setTimeout(() => lookAhead(version), 80);
+      return (await Promise.all(jobs)).every(Boolean);
+    }
+    async function directChapter(
+      gate: () => Promise<boolean>,
+      live: () => boolean,
+      meter: HTMLElement,
+    ) {
+      const tiles = discover(true);
+      if (!tiles.length) return false;
+      const origin = scrollY,
+        version = revision,
+        begin = performance.now();
+      const distance = (t: Tile) =>
+        Math.max(t.top - origin - innerHeight, origin - t.top - t.height, 0);
+      tiles.sort((a, b) => distance(a) - distance(b));
+      let cursor = 0,
+        done = 0,
+        failed = false;
+      const work = async () => {
+        while (!failed && (await gate())) {
+          const i = cursor++;
+          if (i >= tiles.length) return;
+          if (!(await readTile(tiles[i], version, i > 0))) {
+            failed = true;
+            return;
+          }
+          const sec = Math.ceil(
+            (((performance.now() - begin) / 1000) * (tiles.length - ++done)) /
+              done,
+          );
+          status = meter.textContent =
+            "Scanning · " +
+            Math.round((100 * done) / tiles.length) +
+            "% · " +
+            blocks.length +
+            " bubbles" +
+            (done < tiles.length ? " · ~" + sec + "s" : "");
+        }
+      };
+      await Promise.all(
+        Array.from(
+          {
+            length:
+              options.speed === "turbo"
+                ? Math.min(
+                    3,
+                    Math.max(1, Math.floor(navigator.hardwareConcurrency / 3)),
+                  )
+                : 1,
+          },
+          work,
+        ),
+      );
+      return (
+        live() &&
+        !failed &&
+        done === tiles.length &&
+        tiles.every(validTile) &&
+        Math.max(...tiles.map((t) => t.top + t.height)) >=
+          document.documentElement.scrollHeight - innerHeight * 0.7
+      );
+    }
     function schedule(delay = 0, force = false, box?: Rect) {
       clearTimeout(timer);
       pending = false;
@@ -311,6 +565,10 @@ export default defineContentScript({
       if (!running || document.hidden || chapter || area) return;
       if (!force && !box && uncovered() === null) {
         if (!status.startsWith("Chapter")) status = "Ready · saved view";
+        if (options.speed === "turbo") {
+          const version = revision;
+          timer = window.setTimeout(() => lookAhead(version), 45);
+        }
         return;
       }
       timer = window.setTimeout(() => {
@@ -336,8 +594,13 @@ export default defineContentScript({
       last = performance.now();
       if (!chapter) status = "Reading dialogue…";
       try {
+        if (!whole && !force && !crop && options.speed === "turbo") {
+          if (await directView(version)) return true;
+          if (version !== revision || !running) return false;
+        }
         const result = await send<Result & { left: number; top: number }>({
           type: "scan",
+          generation: version,
           chapter: whole,
           token: id,
           frame: {
@@ -378,6 +641,7 @@ export default defineContentScript({
           stop("English dialogue detected. Translation stopped.");
           return false;
         }
+        stats(result);
         if (result.source) source = result.source;
         const start = y + (box?.y || 0),
           end = start + (box?.h || innerHeight);
@@ -500,6 +764,7 @@ export default defineContentScript({
       chapterId++;
       revision++;
       close();
+      void send({ type: "cancel", generation: revision }).catch(() => {});
       status = "Chapter scan canceled";
       schedule(100);
     }
@@ -542,6 +807,14 @@ export default defineContentScript({
       };
       try {
         while (busy && live()) await pause(50);
+        if (
+          options.speed !== "eco" &&
+          (await directChapter(gate, live, meter))
+        ) {
+          complete = true;
+          return;
+        }
+        if (!live()) return;
         for (let i = 0; i < 500 && live() && ok; i++) {
           if (!(await gate())) break;
           jump(y);
@@ -653,14 +926,29 @@ export default defineContentScript({
       if (
         ["start", "retry", "select", "resize", "chapter"].includes(msg.action)
       ) {
-        const changed = ["lang", "auto", "to", "reading", "stopEnglish"].some(
-          (k) => msg.options[k] !== options[k as keyof Options],
-        );
-        options = msg.options;
+        const changed = [
+          "lang",
+          "auto",
+          "to",
+          "reading",
+          "stopEnglish",
+          "series",
+          "speed",
+        ].some((k) => msg.options[k] !== options[k as keyof Options]);
+        const starting = !running;
+        options = { ...defaults, ...msg.options };
+        report.hidden = !options.monitor || !metrics;
         running = true;
         attach();
         focusMode();
         url = location.href;
+        if (
+          starting &&
+          options.rememberPosition &&
+          !chrome.extension.inIncognitoContext &&
+          msg.action === "start"
+        )
+          void resume();
         if (msg.action === "chapter") void chapterScan();
         else if (msg.action === "select") select();
         else if (msg.action === "resize" && !changed) render(true);
@@ -754,17 +1042,24 @@ export default defineContentScript({
             if (running) render();
           });
         if (chapter) return;
+        remember();
         if (area) endSelect();
         if (
-          options.speed === "fast" &&
-          performance.now() - last >= 550 &&
+          (options.speed === "turbo" || options.speed === "fast") &&
+          performance.now() - last >= (options.speed === "turbo" ? 80 : 550) &&
           !busy
         ) {
           pending = true;
           void scan();
         } else
           schedule(
-            options.speed === "eco" ? 650 : options.speed === "fast" ? 60 : 150,
+            options.speed === "turbo"
+              ? 15
+              : options.speed === "eco"
+                ? 650
+                : options.speed === "fast"
+                  ? 60
+                  : 150,
           );
       },
       true,

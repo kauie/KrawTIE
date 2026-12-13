@@ -36,12 +36,19 @@ export default defineBackground(() => {
       creating = undefined;
     }
   }
-  async function process(frame: Frame, preview = false) {
+  async function process(
+    frame: Frame,
+    preview = false,
+    owner?: number,
+    generation?: number,
+  ) {
     await prepare();
     return send({
       to: "ocr",
       frame: { ...frame, rules: await rules() },
       preview,
+      owner,
+      generation,
     });
   }
   const tell = (id: number, action: string, extra: object = {}) =>
@@ -93,7 +100,12 @@ export default defineBackground(() => {
     // Release the capture queue once the screenshot is fixed. OCR remains serialized.
     if (msg.chapter) await tell(tab.id!, "captured", { token: msg.token });
     return {
-      result: process({ ...msg.frame, image }).then((result) => ({
+      result: process(
+        { ...msg.frame, image },
+        false,
+        tab.id,
+        msg.generation,
+      ).then((result) => ({
         ...result,
         top: view.top,
         left: view.left,
@@ -135,6 +147,27 @@ export default defineBackground(() => {
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.to === "ocr" || sender.id !== chrome.runtime.id) return;
     const run = async () => {
+      if (sender.tab?.id && sender.frameId === 0) {
+        if (msg.type === "cancel") {
+          await chrome.runtime
+            .sendMessage({
+              to: "ocr",
+              cancel: sender.tab.id,
+              generation: msg.generation,
+            })
+            .catch(() => {});
+          return { ok: true };
+        }
+        if (msg.type === "tile") {
+          await active(sender.tab);
+          if (
+            !msg.frame?.image?.startsWith("data:image/png;base64,") ||
+            msg.frame.image.length > 16000000
+          )
+            throw Error("Invalid reader image");
+          return process(msg.frame, false, sender.tab.id, msg.generation);
+        }
+      }
       if (msg.type === "scan" && sender.tab?.id && sender.frameId === 0) {
         const work = chain.then(() => capture(sender.tab!, msg));
         chain = work.then(
