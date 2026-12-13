@@ -197,9 +197,11 @@ function Preview({
 }
 const query = new URLSearchParams(location.search);
 function Dictionary({ o }: { o: Options }) {
+  const [query, search] = useState("");
   const [book, set] = useState<Rule[]>([]);
   const [r, edit] = useState<Rule>({
     kind: "name",
+    series: o.series,
     src: o.lang,
     to: o.to,
     from: "",
@@ -292,25 +294,41 @@ function Dictionary({ o }: { o: Options }) {
             Right-click a translated bubble to save a correction as you read.
           </p>
         )}
-        {book.map((x, i) => (
-          <div key={i} className="row key">
-            <button className="entry" onClick={() => edit(x)}>
-              <small>
-                {label(x.src)} → {label(x.to)} ·{" "}
-                {x.kind === "line" ? "Correction" : "Name"}
-              </small>
-              {x.series && "[" + x.series + "] "}
-              {x.from} → {x.value}
-            </button>
-            <button
-              className="icon"
-              title="Remove entry"
-              onClick={() => saveRule({ ...x, value: "" })}
-            >
-              <Trash2 size={16} />
-            </button>
-          </div>
-        ))}
+        {!!book.length && (
+          <label>
+            Search names, dialogue or series
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+        )}
+        {book
+          .filter((x) =>
+            [x.from, x.value, x.series || ""].some((t) =>
+              t.toLowerCase().includes(query.trim().toLowerCase()),
+            ),
+          )
+          .map((x, i) => (
+            <div key={i} className="row key">
+              <button className="entry" onClick={() => edit(x)}>
+                <small>
+                  {label(x.src)} → {label(x.to)} ·{" "}
+                  {x.kind === "line" ? "Correction" : "Name"}
+                </small>
+                {x.series && "[" + x.series + "] "}
+                {x.from} → {x.value}
+              </button>
+              <button
+                className="icon"
+                title="Remove entry"
+                onClick={() => saveRule({ ...x, value: "" })}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
       </section>
     </div>
   );
@@ -411,8 +429,9 @@ function Setup() {
                 </button>
               </div>
               <p>
-                Images stay in memory. Clearing the local cache keeps your
-                language packs and dictionary.
+                KrawTIE saves text and bubble positions locally for faster
+                rereading. Clearing these keeps your dictionary and language
+                packs.
               </p>
             </section>
           </div>
@@ -464,7 +483,10 @@ function Setup() {
                   ],
                   ["reading", "Hide site menus and sidebars"],
                   ["confidence", "Mark uncertain text with a dotted outline"],
-                  ["monitor", "Show speed and cache hits while reading"],
+                  [
+                    "monitor",
+                    "Performance monitor · time, workers and cache hits",
+                  ],
                   [
                     "rememberPosition",
                     "Resume at my last position on this page",
@@ -494,6 +516,9 @@ function Setup() {
                   const keys = Object.keys(
                     await chrome.storage.local.get(null),
                   ).filter((k) => k.startsWith("position:"));
+                  await chrome.storage.local.set({
+                    positionsCleared: Date.now(),
+                  });
                   await chrome.storage.local.remove(keys);
                   btn.textContent = "Positions cleared";
                 }}

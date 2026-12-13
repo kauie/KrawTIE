@@ -41,11 +41,18 @@ export default defineBackground(() => {
     preview = false,
     owner?: number,
     generation?: number,
+    privateTab = false,
   ) {
-    await prepare();
+    const [, { packTime }] = await Promise.all([
+      prepare(),
+      chrome.storage.local.get("packTime"),
+    ]);
     return send({
       to: "ocr",
       frame: { ...frame, rules: await rules() },
+      privateTab,
+      packTime,
+      version: chrome.runtime.getManifest().version,
       preview,
       owner,
       generation,
@@ -105,6 +112,7 @@ export default defineBackground(() => {
         false,
         tab.id,
         msg.generation,
+        tab.incognito,
       ).then((result) => ({
         ...result,
         top: view.top,
@@ -117,6 +125,7 @@ export default defineBackground(() => {
     if (action === "status") return status ?? { running: false };
     if (action === "stop" || (action === "toggle" && status?.running))
       return status ? tell(id, "stop") : { running: false };
+    if (options?.speed === "turbo") void prepare().catch(() => {});
     if (!status) {
       try {
         await chrome.scripting.executeScript({
@@ -148,6 +157,13 @@ export default defineBackground(() => {
     if (msg.to === "ocr" || sender.id !== chrome.runtime.id) return;
     const run = async () => {
       if (sender.tab?.id && sender.frameId === 0) {
+        if (msg.type === "positionKey" && sender.url) {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(sender.url),
+          );
+          return "position:" + new Uint8Array(digest).join(".");
+        }
         if (msg.type === "cancel") {
           await chrome.runtime
             .sendMessage({
@@ -165,7 +181,13 @@ export default defineBackground(() => {
             msg.frame.image.length > 16000000
           )
             throw Error("Invalid reader image");
-          return process(msg.frame, false, sender.tab.id, msg.generation);
+          return process(
+            msg.frame,
+            false,
+            sender.tab.id,
+            msg.generation,
+            sender.tab.incognito,
+          );
         }
       }
       if (msg.type === "scan" && sender.tab?.id && sender.frameId === 0) {

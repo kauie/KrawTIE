@@ -114,6 +114,17 @@ try {
   assert((await act("start")).running);
   const first = await dialogue();
   console.log("Offline capture", first);
+  assert.equal((await act("status")).options.monitor, false);
+  assert(!(await rendered()).some((b) => b.text.includes("cached")));
+  await comic.keyboard.down("Shift");
+  await comic.mouse.click(first.rect[0] + 3, first.rect[1] + 3);
+  await comic.keyboard.up("Shift");
+  for (const text of ["Original", "Translation", "Retry", "Correct"])
+    assert(
+      (await rendered()).some((b) => b.text === text),
+      text,
+    );
+  await comic.keyboard.press("Enter");
 
   assert.match(first.text, /hi|hello/i);
   await comic.evaluate(() => {

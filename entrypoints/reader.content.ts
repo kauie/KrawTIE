@@ -30,7 +30,7 @@ export default defineContentScript({
  .more{pointer-events:auto;cursor:zoom-in;overflow:hidden;border:1px solid #7775;}
  .more:hover,.more:focus{z-index:5;overflow:auto;cursor:text;user-select:text;box-shadow:0 3px 10px #0003;padding:6px;}
  .note{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);background:#1d2129;color:white;padding:11px 16px;font:14px/1.35 system-ui;border-radius:9px;max-width:80%}
- .panel{position:absolute;top:12px;left:50%;transform:translateX(-50%);color:#fcf8ef;background:#1d2129;font:14px/1.45 system-ui;display:flex;align-items:center;padding:10px 16px;gap:10px;pointer-events:auto;border-radius:10px;box-shadow:0 4px 16px #0003;max-width:95%}
+ .panel{position:absolute;top:12px;left:50%;transform:translateX(-50%);color:#fcf8ef;background:#1d2129;font:14px/1.45 system-ui;display:flex;flex-wrap:wrap;align-items:center;padding:10px 16px;gap:10px;pointer-events:auto;border-radius:10px;box-shadow:0 4px 16px #0003;max-width:95%}
  .panel button{cursor:pointer;border:0;color:#1d2129;background:#ffc5ad;font:600 14px system-ui;padding:6px 12px;border-radius:5px}
  .panel input{width:min(42vw,380px);padding:8px;font:16px system-ui;color:black;background:white}
  .panel span{max-width:200px;max-height:70px;overflow:auto}
@@ -72,7 +72,7 @@ export default defineContentScript({
       chapter,
       options,
       count: blocks.length,
-      metrics,
+      metrics: options.monitor ? metrics : "",
     });
     const pause = (ms: number) =>
       new Promise<void>((r) => window.setTimeout(r, ms));
@@ -105,6 +105,39 @@ export default defineContentScript({
       panel.append(b);
       return b;
     }
+    function retryBubble(b: Block) {
+      close();
+      const x = Math.max(0, b.x - scrollX - 18),
+        y = Math.max(0, b.y - scrollY - 18);
+      const w = Math.min(innerWidth, b.x + b.w - scrollX + 18) - x,
+        h = Math.min(innerHeight, b.y + b.h - scrollY + 18) - y;
+      if (w > 8 && h > 8) schedule(0, true, { x, y, w, h });
+      else notice("Scroll back to the bubble to retry.");
+    }
+    function compare(b: Block) {
+      if (chapter) return;
+      close();
+      panel.className = "panel";
+      for (const [heading, value] of [
+        ["Original", b.text],
+        ["Translation", b.en],
+      ]) {
+        const field = document.createElement("span");
+        field.dir = "auto";
+        const label = document.createElement("strong");
+        label.textContent = heading;
+        field.append(label, document.createElement("br"), value);
+        panel.append(field);
+      }
+      if (options.confidence && b.score != null) {
+        const note = document.createElement("span");
+        note.textContent = Math.round(b.score * 100) + "% OCR confidence";
+        panel.append(note);
+      }
+      button("Retry", () => retryBubble(b));
+      button("Correct", () => correct(b));
+      button("Close", close).focus();
+    }
     function correct(b: Block) {
       if (chapter) return;
       close();
@@ -131,6 +164,7 @@ export default defineContentScript({
         notice("Correction saved");
       }
       button("Save", save);
+      button("Retry", () => retryBubble(b));
       button("Close", close);
       input.onkeydown = (e) => {
         e.stopPropagation();
@@ -152,7 +186,8 @@ export default defineContentScript({
       el.textContent = b.en;
       el.dir = "auto";
       el.style.fontFamily = font[options.font];
-      el.title = b.text + " · Right-click to correct";
+      el.title =
+        b.text + " · Shift-click to compare or retry · Right-click to correct";
       if (options.confidence && (b.score ?? 1) < 0.8)
         el.style.outline = "2px dotted #e65d2e";
       const w = Math.min(innerWidth, Math.max(48, b.w + 6)),
@@ -208,7 +243,13 @@ export default defineContentScript({
         e.stopPropagation();
         correct(b);
       };
-      el.onclick = (e) => e.stopPropagation();
+      el.onclick = (e) => {
+        e.stopPropagation();
+        if (e.shiftKey) {
+          e.preventDefault();
+          compare(b);
+        }
+      };
       el.ondblclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -245,7 +286,7 @@ export default defineContentScript({
     }
     const distraction = document.createElement("style");
     distraction.textContent =
-      'body :is(header,footer,nav,aside,[role="banner"],[role="navigation"],[role="complementary"],[aria-label="Advertisement" i]):not(:has(canvas,video,picture,main,article)){visibility:hidden!important;pointer-events:none!important}';
+      'body :is(header,footer,nav,aside,.sidebar,.ad-banner,.advertisement,[data-ad-slot],[role="menubar"],[role="banner"],[role="navigation"],[role="complementary"],[aria-label="Advertisement" i]):not(canvas,img,picture,main,article,[role="main"]):not(:has(canvas,video,picture,main,article,[role="main"],img:not([width]),img[loading="lazy"])){visibility:hidden!important;pointer-events:none!important}';
     function focusMode() {
       if (options.reading && running) {
         if (!distraction.isConnected)
@@ -254,6 +295,8 @@ export default defineContentScript({
     }
     function invalidate() {
       revision++;
+      metrics = "";
+      report.textContent = "";
       report.hidden = true;
       void send({ type: "cancel", generation: revision }).catch(() => {});
       serial++;
@@ -322,20 +365,22 @@ export default defineContentScript({
         " ms · " +
         r.hits +
         " cached · " +
-        (r.workers || 1) +
+        (r.workers ?? 1) +
         " worker" +
-        (r.workers === 1 ? "" : "s");
-      report.textContent = metrics;
+        ((r.workers ?? 1) === 1 ? "" : "s");
+      report.textContent = options.monitor ? metrics : "";
       report.hidden = !options.monitor;
     }
     async function positionKey() {
+      if (!crypto.subtle) return send<string>({ type: "positionKey" });
       const bytes = await crypto.subtle.digest(
         "SHA-256",
         new TextEncoder().encode(location.href),
       );
       return "position:" + Array.from(new Uint8Array(bytes)).join(".");
     }
-    let savedTimer = 0;
+    let savedTimer = 0,
+      historyRevision = 0;
     function remember() {
       if (
         !running ||
@@ -345,18 +390,38 @@ export default defineContentScript({
       )
         return;
       clearTimeout(savedTimer);
-      const y = scrollY;
+      const y = scrollY,
+        page = location.href,
+        stamp = historyRevision;
       savedTimer = window.setTimeout(async () => {
-        if (options.rememberPosition && location.href === url)
-          await chrome.storage.local.set({ [await positionKey()]: y });
+        const key = await positionKey();
+        if (
+          options.rememberPosition &&
+          location.href === page &&
+          stamp === historyRevision
+        )
+          await chrome.storage.local.set({ [key]: y });
       }, 300);
     }
     async function resume() {
-      const start = scrollY,
+      const stamp = historyRevision,
+        start = scrollY,
         current = location.href,
         key = await positionKey();
       const value = (await chrome.storage.local.get(key))[key];
+      for (
+        let i = 0;
+        i < 12 &&
+        running &&
+        scrollY === start &&
+        stamp === historyRevision &&
+        typeof value === "number" &&
+        value > document.documentElement.scrollHeight - innerHeight;
+        i++
+      )
+        await pause(150);
       if (
+        stamp === historyRevision &&
         running &&
         options.rememberPosition &&
         !chapter &&
@@ -366,7 +431,7 @@ export default defineContentScript({
       )
         window.scrollTo({ top: value, behavior: "instant" });
     }
-    const inflight = new Set<string>();
+    const inflight = new Map<string, Promise<boolean>>();
     function covered(t: Tile) {
       return intervals.some(
         ([a, b]) => a <= t.top + 1 && b >= t.top + t.height - 1,
@@ -381,8 +446,17 @@ export default defineContentScript({
       )
         return false;
       const key = [version, t.left, t.top, t.width, t.height].join("/");
-      if (inflight.has(key)) return true;
-      inflight.add(key);
+      const pendingTile = inflight.get(key);
+      if (pendingTile) return pendingTile;
+      const job = processTile(t, version, ahead);
+      inflight.set(key, job);
+      try {
+        return await job;
+      } finally {
+        inflight.delete(key);
+      }
+    }
+    async function processTile(t: Tile, version: number, ahead: boolean) {
       try {
         const image = pixels(t);
         if (!image) return false;
@@ -440,7 +514,7 @@ export default defineContentScript({
           intervals = [];
         }
         cover(t.top, t.top + t.height);
-        stats(r);
+        if (!ahead || chapter) stats(r);
         render();
         if (!chapter && !ahead)
           status =
@@ -450,8 +524,6 @@ export default defineContentScript({
         return true;
       } catch {
         return false;
-      } finally {
-        inflight.delete(key);
       }
     }
     function lookAhead(version: number) {
@@ -469,7 +541,7 @@ export default defineContentScript({
         Math.max(1, Math.floor(navigator.hardwareConcurrency / 3)),
       );
       if (inflight.size >= limit) return;
-      for (const tile of discover(false)) {
+      for (const tile of discover(false).sort((a, b) => a.top - b.top)) {
         if (
           tile.top < scrollY + innerHeight ||
           tile.top > scrollY + innerHeight * 3.75 ||
@@ -494,7 +566,7 @@ export default defineContentScript({
       if (full) visible.splice(0, visible.length, full);
       const jobs = visible.map((t) => readTile(t, version, false));
       // Give visible work first choice of worker, then fill idle slots before scrolling.
-      if (inflight.size) window.setTimeout(() => lookAhead(version), 80);
+      if (inflight.size) window.setTimeout(() => lookAhead(version), 35);
       return (await Promise.all(jobs)).every(Boolean);
     }
     async function directChapter(
@@ -852,7 +924,8 @@ export default defineContentScript({
           jobs.push(job);
           await ready;
           if (captured === wake) captured = undefined;
-          if (!source || options.speed === "eco") await drain();
+          if ((!source && options.speed !== "turbo") || options.speed === "eco")
+            await drain();
           else if (jobs.length >= 2 && !(await jobs.shift())) ok = false;
           if (!live() || !ok) break;
           if (
@@ -937,6 +1010,7 @@ export default defineContentScript({
         ].some((k) => msg.options[k] !== options[k as keyof Options]);
         const starting = !running;
         options = { ...defaults, ...msg.options };
+        report.textContent = options.monitor ? metrics : "";
         report.hidden = !options.monitor || !metrics;
         running = true;
         attach();
@@ -968,6 +1042,10 @@ export default defineContentScript({
     const settings = async (
       changes: Record<string, chrome.storage.StorageChange>,
     ) => {
+      if (changes.positionsCleared) {
+        clearTimeout(savedTimer);
+        historyRevision++;
+      }
       if (!running) return;
       const key = siteKey(location.href);
       if (
@@ -1044,6 +1122,19 @@ export default defineContentScript({
         if (chapter) return;
         remember();
         if (area) endSelect();
+        if (
+          busy &&
+          options.speed === "turbo" &&
+          !forced &&
+          !region &&
+          !document.hidden &&
+          performance.now() - last >= 100 &&
+          inflight.size === 1 &&
+          uncovered() !== null
+        ) {
+          last = performance.now();
+          void directView(revision);
+        }
         if (
           (options.speed === "turbo" || options.speed === "fast") &&
           performance.now() - last >= (options.speed === "turbo" ? 80 : 550) &&

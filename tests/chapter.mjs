@@ -84,12 +84,12 @@ try {
   );
   assert.equal(tab.url, comic.url());
   if (process.env.TURBO)
-    await worker.evaluate(async () => {
+    await worker.evaluate(async (monitor) => {
       const { prefs } = await chrome.storage.local.get("prefs");
       await chrome.storage.local.set({
-        prefs: { ...prefs, speed: "turbo", auto: true, monitor: true },
+        prefs: { ...prefs, speed: "turbo", auto: true, monitor },
       });
-    });
+    }, !process.env.RESTART);
   const act = (action) =>
     page.evaluate(
       ([action, id]) =>
@@ -162,6 +162,14 @@ try {
       document.querySelector("canvas").style.transform = "translateX(0px)";
     });
   for (let i = 0; !process.env.LIVE && i < 2; i++) {
+    if (i && process.env.RESTART) {
+      await worker.evaluate(async () => {
+        await chrome.offscreen.closeDocument();
+        const { prefs } = await chrome.storage.local.get("prefs");
+        await chrome.storage.local.set({ prefs: { ...prefs, monitor: true } });
+      });
+      await until(async () => (await act("status")).options.monitor);
+    }
     const start = Date.now();
     await act("chapter");
     await until(async () => !(await act("status")).chapter);
@@ -176,6 +184,46 @@ try {
       state.options.speed,
     );
     assert.equal(state.count, 10);
+    if (process.env.RESTART) {
+      const visible = async () =>
+        (await rendered()).some((b) => /ms .*cached .*worker/.test(b.text));
+      assert.equal(await visible(), Boolean(i));
+      if (i) {
+        assert.match(state.metrics, /cached .*0 workers/);
+        await worker.evaluate(async () => {
+          const { prefs } = await chrome.storage.local.get("prefs");
+          await chrome.storage.local.set({
+            prefs: { ...prefs, monitor: false },
+          });
+        });
+        await until(async () => !(await visible()));
+        await act("stop");
+        await page.reload();
+        await page.getByText("Built in · Ready offline").waitFor();
+        await clear.click();
+        await page.getByText("Clear (0)").waitFor();
+        const remaining = await page.evaluate(
+          async () =>
+            new Promise((resolve, reject) => {
+              const request = indexedDB.open("mangalens");
+              request.onsuccess = () => {
+                const db = request.result;
+                const count = db
+                  .transaction("pages")
+                  .objectStore("pages")
+                  .count();
+                count.onsuccess = () => {
+                  db.close();
+                  resolve(count.result);
+                };
+                count.onerror = () => reject(count.error);
+              };
+              request.onerror = () => reject(request.error);
+            }),
+        );
+        assert.equal(remaining, 0);
+      }
+    }
     assert.equal(await comic.evaluate(() => scrollY), 0);
     await sleep(700);
   }

@@ -6,7 +6,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 const { context, worker, base, page } = await launch();
 const server = http.createServer((req, res) => {
   res.setHeader("Content-Type", "text/html;charset=UTF-8");
-  res.end('<nav>Navigation</nav><canvas width="800" height="500"></canvas>');
+  res.end(
+    '<nav>Navigation</nav><div class="sidebar">Menu</div><canvas width="800" height="2500"></canvas>',
+  );
 });
 try {
   await page.getByText("Built in · Ready offline").waitFor();
@@ -50,13 +52,43 @@ try {
     () =>
       getComputedStyle(document.querySelector("nav")).visibility === "hidden",
   );
+  assert.equal(
+    await comic
+      .locator(".sidebar")
+      .evaluate((e) => getComputedStyle(e).visibility),
+    "hidden",
+  );
   await page.goto(base + "setup.html");
   await page.getByText("Reading", { exact: true }).click();
-  assert.equal(await page.getByLabel("Performance").inputValue(), "adaptive");
+  assert.equal(
+    await page.getByLabel("Performance", { exact: true }).inputValue(),
+    "adaptive",
+  );
   await page.getByText("Forget", { exact: true }).click();
   await comic.waitForFunction(
     () =>
       getComputedStyle(document.querySelector("nav")).visibility === "visible",
+  );
+  const monitor = page.getByLabel(/Performance monitor/);
+  assert(!(await monitor.isChecked()));
+  await monitor.check();
+  await page.getByLabel(/Resume at my last/).check();
+  await sleep(300);
+  await comic.evaluate(() => scrollTo(0, 600));
+  await sleep(550);
+  await control("stop");
+  await comic.evaluate(() => scrollTo(0, 0));
+  assert((await control("start")).options.monitor);
+  await comic.waitForFunction(() => scrollY === 600);
+  await page.getByText("Clear reading positions").click();
+  await page.getByText("Positions cleared").waitFor();
+  await sleep(400);
+  assert(
+    !(await worker.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get(null)).some((k) =>
+        k.startsWith("position:"),
+      ),
+    )),
   );
   await control("stop");
   console.log(

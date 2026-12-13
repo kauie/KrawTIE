@@ -53,6 +53,11 @@ try {
     .fill("Mi amigo");
   await page.getByText("Save entry").click();
   await page.getByText("Saved entries (1)").waitFor();
+  const search = page.getByRole("searchbox");
+  await search.fill("unrelated");
+  assert.equal(await page.locator(".entry").count(), 0);
+  await search.fill("AMIGO");
+  assert.equal(await page.locator(".entry").count(), 1);
   await page.getByText("Languages", { exact: true }).click();
   await page.getByText("Read panel").click();
   await page.getByText("Mi amigo").waitFor();
@@ -60,7 +65,7 @@ try {
   await page.getByLabel("Theme").selectOption("dark");
   await page.locator("html[data-theme=dark]").waitFor();
   await page.getByLabel("Dialogue font").selectOption("bold");
-  await page.getByLabel("Performance").selectOption("fast");
+  await page.getByLabel("Performance", { exact: true }).selectOption("fast");
   await page.waitForFunction(
     async () =>
       (await chrome.storage.local.get("prefs")).prefs?.speed === "fast",
@@ -70,7 +75,10 @@ try {
     () => document.querySelector('[aria-label="Translate to"]')?.value === "es",
   );
   await page.getByText("Reading", { exact: true }).click();
-  assert.equal(await page.getByLabel("Performance").inputValue(), "fast");
+  assert.equal(
+    await page.getByLabel("Performance", { exact: true }).inputValue(),
+    "fast",
+  );
   assert.equal(await page.getByLabel("Dialogue font").inputValue(), "bold");
   await page.getByText("Languages", { exact: true }).click();
   page.on("dialog", (d) => d.accept());

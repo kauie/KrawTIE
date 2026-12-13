@@ -52,7 +52,7 @@ Alternatively set only CHROME=1, EDGE or GX, with the latter two pointing to the
 
 ## Results and limits
 
-The chapter fixture uses ten generated Korean bubbles on one locally readable canvas. Compare the first run with the repeat in the same session. Set LIVE=1 to time visible dialogue while scrolling. FALLBACK=1 forces viewport capture with a CSS transform. Set EXTENDED=1 to expand the recognition set from 32 to 44 samples. The recognition benchmark counts character edits on synthetic panels, ignoring spaces. Selected keyword checks can catch obvious translation mistakes but cannot grade meaning or fluency.
+The chapter fixture uses ten generated Korean bubbles on one locally readable canvas. Compare the first run with the repeat in the same session. Set TURBO=1 and RESTART=1 to close the offscreen reader between scans and verify the monitor toggle and persistent cache. Unset RESTART before testing other modes. Run node tests/sites.mjs to check site preferences, position history and reading mode. Set LIVE=1 to time visible dialogue while scrolling. FALLBACK=1 forces viewport capture with a CSS transform. Set EXTENDED=1 to expand the recognition set from 32 to 44 samples. The recognition benchmark counts character edits on synthetic panels, ignoring spaces. Selected keyword checks can catch obvious translation mistakes but cannot grade meaning or fluency.
 
 A separate check downloaded and verified all 57 English-to-destination models, then translated one English sentence with each in a Brave worker. It checked that the models could run. A sample Korean-to-Spanish translation showed repeated syllables. Proofread important dialogue, especially when translating through English.
 

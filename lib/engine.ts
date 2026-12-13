@@ -23,7 +23,15 @@ let translator: Engine | undefined;
 let translating: Lang | undefined,
   output: Engine | undefined,
   dest = "";
+// Each worker processes one frame at a time. Overlap the first visible
+// frame's OCR and translator startup, then reuse that model on a cache miss.
+let warming: { lang: Lang; ready: Promise<Engine | undefined> } | undefined;
+function discardWarm() {
+  if (warming) void warming.ready.then((engine) => engine?.destroy());
+  warming = undefined;
+}
 export async function release() {
+  discardWarm();
   translator?.destroy();
   output?.destroy();
   output = translator = undefined;
@@ -128,7 +136,10 @@ async function translateBatch(
     if (!translator || translating !== lang) {
       translator?.destroy();
       translator = undefined;
-      translator = await bundled(lang, "en");
+      if (warming?.lang !== lang) discardWarm();
+      const warm = warming;
+      warming = undefined;
+      translator = (await warm?.ready) ?? (await bundled(lang, "en"));
       translating = lang;
     }
     if (dest !== to) {
@@ -186,7 +197,7 @@ async function refine(
       (l) =>
         l.score >= 0.25 &&
         (suspect(l) ||
-          l.score < 0.78 ||
+          l.score < 0.8 ||
           (Math.min(l.h, l.w) < 18 && l.score < 0.94)) &&
         l.w > 3 &&
         l.h > 3,
@@ -311,6 +322,19 @@ export async function processFrame(
   if (!has(ids(lang, o.to), stored))
     throw Error("Open KrawTIE settings and install the selected languages.");
   const manual = !!frame.area && !frame.strip;
+  if (
+    !preview &&
+    !translator &&
+    !warming &&
+    o.speed === "turbo" &&
+    !frame.locked &&
+    !manual &&
+    frame.direct !== "ahead" &&
+    lang !== o.to &&
+    (lang === "ko" || lang === "ja")
+  ) {
+    warming = { lang, ready: bundled(lang, "en").catch(() => undefined) };
+  }
   const bitmap = await createImageBitmap(await (await fetch(image)).blob());
   // A browser sidebar can crop the bitmap without scaling its content.
   const ratioX = bitmap.width / width,
@@ -453,6 +477,34 @@ export async function processFrame(
   if (ctx.globalCompositeOperation === "difference") {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "source-over";
+  }
+  // Recover dropped detections without replacing already readable lines.
+  if (
+    partial.has(lines) &&
+    (turbo || o.speed === "adaptive") &&
+    !guess.english
+  ) {
+    const retry = makeCanvas();
+    retry.width = canvas.width;
+    retry.height = canvas.height;
+    const c = retry.getContext("2d")!;
+    c.filter = "grayscale(1) contrast(1.6)";
+    c.drawImage(canvas, 0, 0);
+    const recovered = await recognize(
+      retry,
+      lang,
+      key + lang + ":contrast",
+      force,
+      turbo,
+    );
+    lines = lines.slice();
+    for (const l of recovered)
+      if (
+        l.score >= 0.88 &&
+        (lang === "ko" ? /[가-힣]{2}/ : /[ぁ-ヿ一-鿿]{2}/).test(l.text) &&
+        !lines.some((a) => overlap(a, l) > 0.2)
+      )
+        lines.push(l);
   }
   if (o.speed !== "eco" || force)
     lines = await refine(canvas, lines, lang, key, !!force, turbo);

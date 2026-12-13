@@ -21,7 +21,7 @@ KrawTIE is a free, open-source desktop browser extension for reading manga and m
 
 Open a comic, click KrawTIE and choose **Start translating**. Scroll to read or select **Entire chapter** to scan the current page. You can pause and resume a scan. Press **Esc** to cancel it.
 
-Hold **Alt** to see the original text. Double-click a missed bubble to try again or right-click a translation to correct it.
+Hold **Alt** to see the original text. Shift-click a translation to compare both versions or retry that bubble. Double-click a missed bubble to try again or right-click a translation to correct it.
 
 To add Chinese or change the language you read in, open **Settings → Languages**.
 
@@ -31,6 +31,8 @@ Choose **Turbo** in the popup for fast reading. It reads ahead, runs several sca
 
 **Entire chapter** reads loaded images directly when the site allows it. Otherwise it scrolls through the page and takes screenshots. Keep the tab active. Scans can take longer on sites that load images as you scroll.
 
-In **Settings → Reading**, turn on confidence markers, performance statistics or reading position memory. Dotted outlines flag uncertain text recognition. For a series glossary, enter the same series name under **Reading** and **Dictionary**. Leave it blank for global entries.
+The **Performance monitor** is off by default, even in Turbo. Turn it on in **Settings → Reading** to see processing time, worker count and cache hits. You can also enable confidence markers and reading position memory there. Dotted outlines flag uncertain text recognition. For a series glossary, enter the same series name under **Reading** and **Dictionary**. Leave it blank for global entries.
+
+KrawTIE can reuse translations for up to 160 image sections for seven days. It saves text and bubble positions locally. It never saves screenshots. To remove saved translations, open **Settings → Languages** and click **Clear**. You can clear reading positions separately under **Reading**.
 
 Made by [@kauie](https://github.com/kauie). KrawTIE is available under the [MIT License](LICENSE).

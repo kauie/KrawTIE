@@ -34,7 +34,6 @@ export async function bundled(from: string, to: string): Promise<Engine> {
     });
   }
   try {
-    await call("initialize", [{ cacheSize: 0, useNativeIntGemm: false }]);
     const names = [
       "model",
       "lex",
@@ -42,11 +41,15 @@ export async function bundled(from: string, to: string): Promise<Engine> {
         ? ["srcvocab", "trgvocab"]
         : ["vocab"]),
     ];
-    const buffers = await Promise.all(
-      names.map(async (name) => {
-        return (await asset(id, name)).arrayBuffer();
-      }),
-    );
+    // Model files and the WASM runtime load independently.
+    const [, buffers] = await Promise.all([
+      call("initialize", [{ cacheSize: 0, useNativeIntGemm: false }]),
+      Promise.all(
+        names.map(async (name) => {
+          return (await asset(id, name)).arrayBuffer();
+        }),
+      ),
+    ]);
     const [model, shortlist, ...vocabs] = buffers;
     await call(
       "loadTranslationModel",
