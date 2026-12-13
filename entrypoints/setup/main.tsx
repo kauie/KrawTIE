@@ -477,10 +477,7 @@ function Setup() {
               {(
                 [
                   ["auto", "Detect installed languages"],
-                  [
-                    "stopEnglish",
-                    "Stop on English pages when reading in English",
-                  ],
+                  ["autoScroll", "Auto-translate on scroll"],
                   ["reading", "Hide site menus and sidebars"],
                   ["confidence", "Mark uncertain text with a dotted outline"],
                   [

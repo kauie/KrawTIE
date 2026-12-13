@@ -60,6 +60,7 @@ export default defineContentScript({
       alt = false,
       chapterId = 0;
     let region: Rect | undefined,
+      once = false,
       forced = false,
       area: HTMLElement | undefined;
     let blocks: Block[] = [],
@@ -335,6 +336,7 @@ export default defineContentScript({
       } else reflow();
       region = undefined;
       forced = false;
+      once = false;
       render(true);
       close();
       area?.remove();
@@ -510,11 +512,6 @@ export default defineContentScript({
           !validTile(t)
         )
           return false;
-        if (r.english) {
-          if (!ahead && !source && options.stopEnglish && options.to === "en")
-            stop("English dialogue detected. Translation stopped.");
-          return false;
-        }
         if (r.source) source = r.source;
         const incoming = r.blocks.map((b) => ({
           ...b,
@@ -558,6 +555,7 @@ export default defineContentScript({
     }
     function lookAhead(version: number) {
       if (
+        !options.autoScroll ||
         !running ||
         chapter ||
         area ||
@@ -662,14 +660,17 @@ export default defineContentScript({
           document.documentElement.scrollHeight - innerHeight * 0.7
       );
     }
-    function schedule(delay = 0, force = false, box?: Rect) {
+    function schedule(delay = 0, force = false, box?: Rect, manual = false) {
+      if (!manual && !force && !box && (!options.autoScroll || once || forced))
+        return;
+      once = manual;
       clearTimeout(timer);
       pending = false;
       forced = force;
       region = box;
       if (!running || document.hidden || chapter || area || changingZoom)
         return;
-      if (!force && !box && uncovered() === null) {
+      if (!manual && !force && !box && uncovered() === null) {
         if (!status.startsWith("Chapter")) status = "Ready · saved view";
         if (options.speed === "turbo") {
           const version = revision;
@@ -688,11 +689,13 @@ export default defineContentScript({
     async function scan(whole = false, retry = false) {
       if ((busy && !whole) || !running || document.hidden || area) return false;
       const crop = region,
-        force = forced || whole,
+        manual = once,
+        force = forced || whole || manual,
         strip = !crop && !force ? uncovered() : undefined;
       pending = false;
       region = undefined;
       forced = false;
+      once = false;
       if (strip === null) return true;
       const snapshot = panels();
       const visible = snapshot.filter(
@@ -739,7 +742,7 @@ export default defineContentScript({
             band: !!band,
             compactScan: whole && compacting,
             strip: !!strip,
-            force: force && !whole,
+            force: force && !whole && !manual,
           },
         });
         if (
@@ -750,24 +753,6 @@ export default defineContentScript({
           result.top !== y
         )
           return false;
-        if (result.english && strip) {
-          if (scrollY === y) {
-            intervals = [];
-            schedule(0);
-          }
-          return false;
-        }
-        if (
-          result.english &&
-          options.stopEnglish &&
-          options.to === "en" &&
-          !crop &&
-          !strip &&
-          Math.abs(scrollY - y) < innerHeight
-        ) {
-          stop("English dialogue detected. Translation stopped.");
-          return false;
-        }
         stats(result);
         if (result.source) source = result.source;
         const start = y + (box?.y || 0),
@@ -853,6 +838,8 @@ export default defineContentScript({
                 " s"
               : "No new dialogue");
         render();
+        if (manual && !result.blocks.length)
+          notice("No dialogue found on this screen.", 1600);
         return true;
       } catch (e) {
         if (version !== revision) return false;
@@ -1023,15 +1010,16 @@ export default defineContentScript({
         }
       };
       restoreView = restore;
-      let allowHalf = false;
+      const initialHeight = innerHeight;
+      let allowHalf = false,
+        discoveryZoom = false;
+      let failure = "";
+      const slots = document.querySelectorAll("[data-cut-index]");
+      const canZoom =
+        !manualResize && options.compact && options.speed === "turbo";
+
       const compact = async () => {
-        if (
-          manualResize ||
-          !options.compact ||
-          options.speed !== "turbo" ||
-          !live()
-        )
-          return;
+        if (!canZoom || !live()) return;
         const list = panels().filter((p) => p.w >= 300 && p.h >= 120);
         const largest = list.reduce(
           (a, b) => (!a || b.h > a.h ? b : a),
@@ -1044,42 +1032,11 @@ export default defineContentScript({
           list.reduce((h, p) => h + p.h, 0) < pageHeight * 0.55
         )
           return;
-        const initialHeight = innerHeight,
-          initialWidth = largest.w;
-        const slots = document.querySelectorAll("[data-cut-index]");
-        // A discovery pass lets lazy readers mount the first panels. Never run OCR at 25%.
-        if (
-          slots.length > 4 &&
-          document.querySelector("[data-cut-index]:empty")
-        ) {
-          meter.textContent = "Finding panels…";
-          jump(0);
-          if (!(await zoom(0.25))) return;
-          // Give the reader a chance to mount several panels without sending
-          // these tiny pixels to OCR. Image decoding can overlap the next zoom.
-          const firstCuts = Array.from(slots).filter((el) => {
-            const r = el.getBoundingClientRect();
-            return r.bottom > 0 && r.top < innerHeight;
-          });
-          for (
-            let n = 0;
-            n < 6 &&
-            live() &&
-            firstCuts.some((el) => !el.querySelector("img,canvas"));
-            n++
-          )
-            await pause(40);
-          for (const el of firstCuts)
-            void el
-              .querySelector("img")
-              ?.decode()
-              .catch(() => {});
-          if (!live()) return;
-        }
+        const initialWidth = largest.w;
         const target = initialWidth >= 650 ? 0.67 : 0.75;
-        allowHalf = initialWidth >= 900;
+        allowHalf = initialWidth >= 900 && !discoveryZoom;
         if (!(await zoom(target))) {
-          if (live() && slots.length > 4 && innerHeight > initialHeight * 2)
+          if (live() && discoveryZoom)
             throw Error("Could not set a readable zoom level.");
           return;
         }
@@ -1091,6 +1048,19 @@ export default defineContentScript({
           return;
         }
         compacting = true;
+      };
+      const waitingImage = (img: HTMLImageElement) => {
+        const lazy =
+          img.loading === "lazy" ||
+          img.hasAttribute("data-src") ||
+          img.hasAttribute("data-srcset");
+        if (img.complete && img.naturalWidth > (lazy ? 1 : 0)) return false;
+        const r = img.getBoundingClientRect();
+        return (
+          r.width >= 140 &&
+          (r.height >= 60 || lazy) &&
+          !img.closest("nav,aside,[data-ad-slot],[role=banner]")
+        );
       };
       const waitForPanels = async () => {
         const emptyCuts = () =>
@@ -1105,32 +1075,86 @@ export default defineContentScript({
               );
             },
           );
-        for (let n = 0; n < 30 && live() && emptyCuts(); n++) await pause(60);
+        for (let n = 0; n < 80 && live() && emptyCuts(); n++) await pause(60);
         if (!live() || emptyCuts()) return false;
         const visible = Array.from(document.images).filter((img) => {
-          if (img.complete && img.naturalWidth) return false;
+          if (!waitingImage(img)) return false;
           const b = img.getBoundingClientRect();
-          return (
-            b.top < innerHeight &&
-            b.bottom > 0 &&
-            b.width >= 140 &&
-            b.height >= 60
-          );
+          return b.top < innerHeight && b.bottom >= 0;
         });
         if (visible.length) {
-          await Promise.race([
-            Promise.allSettled(visible.map((img) => img.decode())),
-            pause(3000),
-          ]);
-          await draw();
-          if (
-            visible.some(
-              (img) => (!img.complete || !img.naturalWidth) && img.isConnected,
-            )
+          for (
+            let n = 0;
+            n < 80 &&
+            live() &&
+            visible.some((img) => img.isConnected && waitingImage(img));
+            n++
           )
+            await pause(60);
+          if (!live()) return false;
+          await draw();
+          if (visible.some((img) => img.isConnected && waitingImage(img)))
             return false;
         }
         return live();
+      };
+      // Visit lazy panels once before starting OCR. Virtual readers may drop
+      // offscreen elements, so verify each viewport again before capturing.
+      const preload = async () => {
+        const pendingImages = () =>
+          Array.from(document.images).filter(waitingImage);
+        const missing = (el: Element) =>
+          !el.querySelector("canvas") && !el.querySelector("img")?.naturalWidth;
+        const virtual = Array.from(slots).some(missing);
+        if (!virtual && !pendingImages().length) return live();
+        const loading = (n: number) => {
+          status = meter.textContent = "Loading panels · " + n + "%";
+        };
+        loading(0);
+        if (!(await gate())) return false;
+        jump(0);
+        if (virtual && canZoom && slots.length > 4)
+          discoveryZoom = await zoom(0.25);
+        const seen = new Set<string>();
+        for (let step = 0; step < 500 && (await gate()); step++) {
+          await draw();
+          if (!live()) return false;
+          if (!(await waitForPanels())) break;
+          for (const el of document.querySelectorAll("[data-cut-index]")) {
+            if (!missing(el)) seen.add(el.getAttribute("data-cut-index")!);
+          }
+          const height = document.documentElement.scrollHeight;
+          loading(
+            Math.min(99, Math.round((100 * (scrollY + innerHeight)) / height)),
+          );
+          if (scrollY + innerHeight >= height - 2) {
+            await pause(180);
+            if (!live()) return false;
+            if (document.documentElement.scrollHeight > height + 2) continue;
+            const unseen = Array.from(
+              document.querySelectorAll("[data-cut-index]"),
+            ).find((el) => !seen.has(el.getAttribute("data-cut-index")!));
+            const next =
+              unseen ||
+              pendingImages().find((img) => !img.closest("[data-cut-index]"));
+            if (next) {
+              if (
+                next.getBoundingClientRect().top < innerHeight &&
+                next.getBoundingClientRect().bottom >= 0
+              )
+                break;
+              jump(scrollY + next.getBoundingClientRect().top);
+              continue;
+            }
+            loading(100);
+            jump(0);
+            await draw();
+            return await gate();
+          }
+          jump(scrollY + Math.floor(innerHeight * 0.92));
+        }
+        if (live()) failure = "A panel didn’t load. Try Entire chapter again.";
+        return false;
       };
       const jobs: Promise<boolean>[] = [];
       const begin = performance.now();
@@ -1142,7 +1166,15 @@ export default defineContentScript({
       };
       try {
         while (busy && live()) await pause(50);
+        if (!(await preload())) return;
+        if (discoveryZoom) {
+          await compact();
+          if (!live()) return;
+          if (!compacting && !(await zoom(1)))
+            throw Error("Could not set a readable zoom level.");
+        }
         if (
+          !discoveryZoom &&
           options.speed !== "eco" &&
           (await directChapter(gate, live, meter))
         ) {
@@ -1150,7 +1182,7 @@ export default defineContentScript({
           return;
         }
         if (!live()) return;
-        await compact();
+        if (!discoveryZoom) await compact();
         if (!live()) return;
         for (let i = 0; i < 500 && live() && ok; i++) {
           if (!(await gate())) break;
@@ -1263,7 +1295,7 @@ export default defineContentScript({
           }
         }
       } catch (e) {
-        status = errorText(e);
+        failure = errorText(e);
         complete = false;
       } finally {
         if (run === chapterId) {
@@ -1276,7 +1308,7 @@ export default defineContentScript({
           render();
           status = complete
             ? "Chapter ready · " + blocks.length + " bubbles"
-            : "Chapter scan interrupted";
+            : failure || "Chapter scan interrupted";
           notice(status);
           schedule(180);
         }
@@ -1319,20 +1351,17 @@ export default defineContentScript({
       if (msg.action === "stop") stop();
       if (msg.action === "cancelChapter") cancelChapter();
       if (
-        ["start", "retry", "select", "resize", "chapter"].includes(msg.action)
+        ["start", "scanNow", "retry", "select", "resize", "chapter"].includes(
+          msg.action,
+        )
       ) {
         const changed =
           location.href !== url ||
-          [
-            "lang",
-            "auto",
-            "to",
-            "reading",
-            "stopEnglish",
-            "series",
-            "speed",
-          ].some((k) => msg.options[k] !== options[k as keyof Options]);
-        const starting = !running;
+          ["lang", "auto", "to", "reading", "series", "speed"].some(
+            (k) => msg.options[k] !== options[k as keyof Options],
+          );
+        const starting = !running,
+          wasAuto = options.autoScroll;
         options = { ...defaults, ...msg.options };
         report.textContent = options.monitor ? metrics : "";
         report.hidden = !options.monitor || !metrics;
@@ -1347,15 +1376,45 @@ export default defineContentScript({
           msg.action === "start"
         )
           void resume();
-        if (msg.action === "chapter") {
+        if (msg.action === "scanNow" || msg.action === "retry") {
+          if (!chapter) {
+            if (area) endSelect();
+            close();
+            label.hidden = true;
+            if (changed || starting) invalidate();
+            if (options.auto) source = undefined;
+            status = "Reading visible dialogue…";
+            schedule(
+              0,
+              msg.action === "retry",
+              undefined,
+              msg.action === "scanNow",
+            );
+          }
+        } else if (msg.action === "chapter") {
           if (changed) interrupted = false;
           void chapterScan();
         } else if (msg.action === "select") select();
-        else if (msg.action === "resize" && !changed) render(true);
-        else {
+        else if (msg.action === "resize" && !changed) {
+          if (wasAuto !== options.autoScroll && !chapter) {
+            if (options.autoScroll) schedule(0);
+            else if (!once && !forced) {
+              clearTimeout(timer);
+              pending = false;
+              revision++;
+              show();
+              void send({ type: "cancel", generation: revision }).catch(
+                () => {},
+              );
+              status = "Manual mode";
+            }
+          }
+          render(true);
+        } else {
           cancelChapter();
           invalidate();
-          schedule(0, msg.action === "retry");
+          status = options.autoScroll ? "" : "Manual mode";
+          schedule(0);
         }
       }
       reply(info());
@@ -1386,7 +1445,7 @@ export default defineContentScript({
       if (changes.rules || changes.packTime) {
         cancelChapter();
         invalidate();
-        schedule(50);
+        schedule(50, false, undefined, !options.autoScroll);
       }
       if (changes.prefs || changes[key])
         listener({ action: "resize", options: n }, {}, () => {});
@@ -1459,6 +1518,7 @@ export default defineContentScript({
         if (chapter) return;
         remember();
         if (area) endSelect();
+        if (!options.autoScroll || once || forced) return;
         if (
           busy &&
           options.speed === "turbo" &&

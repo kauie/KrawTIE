@@ -7,7 +7,7 @@ const read = (...strings) =>
     ["ko", "ja", "zh", "zh-Hant"],
     "ko",
   );
-test("English auto-stop excludes menus, short labels and mixed dialogue", () => {
+test("English detection excludes menus, short labels and mixed dialogue", () => {
   assert(read("What are you doing here?", "I want to go home now.").english);
   assert(!read("Home", "Do you know", "next chapter").english);
   assert(

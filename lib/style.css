@@ -507,3 +507,19 @@ footer span {
     transition: transform 0.15s ease;
   }
 }
+
+.popup .reader-switches {
+  margin: 0 0 12px;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.popup .primary kbd {
+  background: #fff6;
+  border: 1px solid #20233055;
+  color: #202330;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}

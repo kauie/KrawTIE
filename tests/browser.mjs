@@ -111,9 +111,34 @@ try {
   // Only already loaded pages are tested offline. No network fallback is possible.
   await worker.evaluate((id) => chrome.tabs.setZoom(id, 1), tab.id);
   await context.setOffline(true);
-  assert((await act("start")).running);
+  const command = await worker.evaluate(async () =>
+    (await chrome.commands.getAll()).find((c) => c.name === "scanNow"),
+  );
+  console.log("Screen command", command);
+  assert.equal(command?.shortcut, "Alt+Q");
+  const start = await act("start");
+  assert(start.running && !start.options.autoScroll);
+  await sleep(450);
+  assert.equal((await act("status")).count, 0);
+  await act("scanNow");
   const first = await dialogue();
   console.log("Offline capture", first);
+  await comic.evaluate(() => scrollTo(0, 900));
+  await sleep(950);
+  assert.equal((await act("status")).count, 1);
+  assert(!(await rendered()).some((b) => b.text === translated));
+  await act("scanNow");
+  await until(async () =>
+    (await rendered()).some((b) => b.text === translated),
+  );
+  await comic.evaluate(() => scrollTo(0, 0));
+  await sleep(200);
+  await worker.evaluate(async () => {
+    const { prefs } = await chrome.storage.local.get("prefs");
+    await chrome.storage.local.set({ prefs: { ...prefs, autoScroll: true } });
+  });
+  await until(async () => (await act("status")).options.autoScroll);
+  console.log("Manual screen translation and auto-scroll switch passed");
   assert.equal((await act("status")).options.monitor, false);
   assert(!(await rendered()).some((b) => b.text.includes("cached")));
   await comic.keyboard.down("Shift");
@@ -165,6 +190,7 @@ try {
     (await rendered()).some((a) => a.text === translated),
   );
   console.log("Manual region", await rendered());
+  await sleep(850);
   await comic.evaluate(() => scrollTo(0, 0));
   await dialogue();
   for (const zoom of [0.8, 1, 1.25, 1.5]) {
@@ -173,7 +199,9 @@ try {
       [tab.id, zoom],
     );
     await sleep(560);
-    const item = await dialogue();
+    const item = await until(async () =>
+      (await rendered()).find((b) => b.text === first.text),
+    );
     console.log(
       "Zoom",
       zoom,
@@ -226,8 +254,11 @@ try {
     ctx.fillText("I want to go home now.", 410, 319);
   });
   await act("retry");
-  await until(async () => !(await act("status")).running);
-  console.log("English auto-stop", await act("status"));
+  await until(async () =>
+    (await act("status")).status.includes("No new dialogue"),
+  );
+  assert((await act("status")).running);
+  console.log("English text leaves the reader enabled");
   await act("retry");
   await act("stop");
   await sleep(850);

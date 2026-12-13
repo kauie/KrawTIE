@@ -30,6 +30,24 @@ try {
   );
   await page.goto(base + "popup.html");
   await page.getByText("Remember site").waitFor({ timeout: 5000 });
+  const enable = page.getByRole("switch", { name: "Enable KrawTIE" });
+  const auto = page.getByRole("switch", { name: "Auto-translate on scroll" });
+  assert(!(await enable.isChecked()) && !(await auto.isChecked()));
+  await page.screenshot({
+    path: ".test-results/popup-manual.png",
+    fullPage: true,
+  });
+  await enable.check();
+  await enable.uncheck();
+  await auto.check();
+  await page.waitForFunction(
+    async () =>
+      (await chrome.storage.local.get("prefs")).prefs?.autoScroll === true,
+  );
+  await page.reload();
+  await auto.waitFor();
+  assert(await auto.isChecked());
+  await auto.uncheck();
   await page.getByText("Remember site").click();
   await page.getByText("Reading mode").click();
   await page.getByLabel("Performance").selectOption("eco");

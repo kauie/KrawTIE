@@ -5,7 +5,6 @@ import {
   Settings,
   RefreshCw,
   Scan,
-  Square,
   BookOpen,
   Download,
 } from "lucide-react";
@@ -26,6 +25,8 @@ type Status = {
   chapter?: boolean;
 };
 function Popup() {
+  const [switching, togglePending] = useState(false);
+  const [keybind, showKey] = useState("");
   const [o, set] = useState(defaults),
     [state, update] = useState<Status>({ running: false }),
     [id, identify] = useState<number>(),
@@ -48,6 +49,10 @@ function Popup() {
   useEffect(() => {
     let timer: number;
     (async () => {
+      const shortcut = (await chrome.commands.getAll()).find(
+        (c) => c.name === "scanNow",
+      );
+      showKey(shortcut?.shortcut || "");
       const [tab] = await chrome.tabs.query({
         active: true,
         currentWindow: true,
@@ -72,12 +77,21 @@ function Popup() {
   }, []);
   async function act(action: string, settings = o) {
     fail("");
+    const toggling = action === "start" || action === "stop";
+    if (toggling) {
+      togglePending(true);
+      update({ ...state, running: action === "start" });
+    }
     try {
       const s = await control(action, settings);
       update(s);
-      if (!["stop", "resize", "cancelChapter"].includes(action)) window.close();
+      if (!["start", "stop", "resize", "cancelChapter"].includes(action))
+        window.close();
     } catch (e) {
+      if (toggling) update(state);
       fail(errorText(e));
+    } finally {
+      if (toggling) togglePending(false);
     }
   }
   function save(next: Options) {
@@ -105,11 +119,30 @@ function Popup() {
         </div>
       </header>
       <Rail />
-      <div className="row">
-        <h1>Translate this tab</h1>
-        <span className={"status " + (state.running ? "active" : "")}>
-          {state.running ? "On" : "Off"}
-        </span>
+      <div className="row switches reader-switches">
+        <label>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Enable KrawTIE"
+            checked={state.running}
+            disabled={!id || !stored || switching}
+            onChange={() =>
+              state.running ? act("stop") : missing ? setup() : act("start")
+            }
+          />{" "}
+          KrawTIE {state.running ? "on" : "off"}
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={o.autoScroll}
+            disabled={!id || !stored || state.chapter}
+            onChange={(e) => save({ ...o, autoScroll: e.target.checked })}
+          />{" "}
+          Auto-translate on scroll
+        </label>
       </div>
       <Language o={o} save={save} />
       <Speed o={o} save={save} />
@@ -156,18 +189,11 @@ function Popup() {
         </p>
       )}
       <button
-        disabled={!id || !stored}
         className="primary"
-        onClick={() =>
-          state.running ? act("stop") : missing ? setup() : act("start")
-        }
+        disabled={!id || !stored || state.chapter}
+        onClick={() => (missing ? setup() : act("scanNow"))}
       >
-        {state.running ? (
-          <>
-            <Square size={15} fill="currentColor" />
-            Stop translating
-          </>
-        ) : missing ? (
+        {missing ? (
           <>
             <Download size={18} />
             Get language packs
@@ -175,7 +201,7 @@ function Popup() {
         ) : (
           <>
             <ScanText size={19} />
-            Start translating
+            Translate screen {keybind && <kbd>{keybind}</kbd>}
           </>
         )}
       </button>

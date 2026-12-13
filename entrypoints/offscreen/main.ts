@@ -143,7 +143,7 @@ async function submit(job: Job) {
       o.auto,
       o.to,
       o.speed,
-      o.stopEnglish,
+      "manual-scan-1",
       o.series,
       f.rules,
     ]);

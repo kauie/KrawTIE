@@ -142,7 +142,8 @@ export default defineBackground(() => {
     if (action === "status") return status ?? { running: false };
     if (action === "stop" || (action === "toggle" && status?.running))
       return status ? tell(id, "stop") : { running: false };
-    if (options?.speed === "turbo") void prepare().catch(() => {});
+    if (action === "scanNow" || options?.speed === "turbo")
+      void prepare().catch(() => {});
     if (!status) {
       try {
         await chrome.scripting.executeScript({

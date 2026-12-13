@@ -13,10 +13,7 @@ if (
   JSON.parse(readFileSync("package.json", "utf8")).version
 )
   throw Error("Package version mismatch");
-const out =
-  ".output/KrawTIE-Desktop-v" +
-  (manifest.version_name || manifest.version) +
-  ".zip";
+const out = ".output/KrawTIE-Desktop.zip";
 if (manifest.host_permissions?.length || manifest.content_scripts?.length)
   throw Error("Unexpected persistent site access");
 for (const name of ["LICENSE", "README.md", "TESTING.md"])

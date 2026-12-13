@@ -89,20 +89,26 @@ try {
   assert.equal(tab.url, comic.url());
   if (process.env.TURBO)
     await worker.evaluate(
-      async ([monitor, ja, compact]) => {
+      async ([monitor, ja, compact, live]) => {
         const { prefs } = await chrome.storage.local.get("prefs");
         await chrome.storage.local.set({
           prefs: {
             ...prefs,
             speed: "turbo",
             auto: true,
+            autoScroll: live,
             monitor,
             lang: ja ? "ja" : "ko",
             compact,
           },
         });
       },
-      [!process.env.RESTART, !!process.env.JAPANESE, !process.env.NO_COMPACT],
+      [
+        !process.env.RESTART,
+        !!process.env.JAPANESE,
+        !process.env.NO_COMPACT,
+        !!process.env.LIVE,
+      ],
     );
   const act = (action) =>
     page.evaluate(
@@ -182,6 +188,42 @@ try {
     await comic.evaluate(() => {
       document.querySelector("canvas").style.transform = "translateX(0px)";
     });
+  if (process.env.LAZY)
+    await comic.evaluate(() => {
+      const original = document.querySelector("canvas");
+      original.remove();
+      window.loaded = new Set();
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const el = entry.target;
+          if (!entry.isIntersecting) {
+            el.replaceChildren();
+            continue;
+          }
+          setTimeout(() => {
+            if (
+              el.getBoundingClientRect().bottom <= 0 ||
+              el.getBoundingClientRect().top >= innerHeight
+            )
+              return;
+            const i = Number(el.dataset.cutIndex);
+            const canvas = document.createElement("canvas");
+            canvas.width = 930;
+            canvas.height = 900;
+            canvas.getContext("2d").drawImage(original, 0, -900 * i);
+            el.replaceChildren(canvas);
+            window.loaded.add(i);
+          }, 80);
+        }
+      });
+      for (let i = 0; i < 10; i++) {
+        const el = document.createElement("div");
+        el.dataset.cutIndex = i;
+        el.style.cssText = "width:930px;height:900px";
+        document.body.append(el);
+        observer.observe(el);
+      }
+    });
   if (process.env.INTERRUPT) {
     const set = (z) =>
       worker.evaluate(([id, z]) => chrome.tabs.setZoom(id, z), [tab.id, z]);
@@ -234,6 +276,22 @@ try {
     }
     const start = Date.now();
     await act("chapter");
+    if (process.env.LAZY && !i) {
+      await until(async () =>
+        (await act("status")).status.startsWith("Loading panels"),
+      );
+      await until(async () => {
+        if (await comic.evaluate(() => window.loaded.size === 10)) return true;
+        assert.equal((await act("status")).count, 0);
+        assert.equal(
+          await worker.evaluate(
+            async () => (await chrome.storage.session.get("lastShot")).lastShot,
+          ),
+          undefined,
+        );
+      });
+      console.log("All ten lazy panels loaded before first capture");
+    }
     await until(async () => !(await act("status")).chapter);
     const state = await act("status");
     console.log(

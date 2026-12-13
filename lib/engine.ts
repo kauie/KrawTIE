@@ -447,19 +447,6 @@ export async function processFrame(
   if (o.auto && choices.includes(guess.lang)) lang = guess.lang;
   if (
     !manual &&
-    o.stopEnglish &&
-    o.to === "en" &&
-    guess.english &&
-    !secondary.some((l) => l.score > 0.65 && /[가-힣ぁ-ヿ一-鿿]/.test(l.text))
-  )
-    return {
-      blocks: [],
-      english: true,
-      hits: 0,
-      elapsed: Math.round(performance.now() - start),
-    };
-  if (
-    !manual &&
     !guess.confidence &&
     !guess.english &&
     (canvas.width < 1100 || turbo) &&

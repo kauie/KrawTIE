@@ -50,6 +50,10 @@ export default defineConfig({
         "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' data: https://firefox-settings-attachments.cdn.mozilla.net;",
     },
     commands: {
+      scanNow: {
+        suggested_key: { default: "Alt+Q" },
+        description: "Translate the visible part of this tab",
+      },
       toggle: {
         suggested_key: { default: "Alt+T" },
         description: "Start or stop reading",

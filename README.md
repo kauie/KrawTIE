@@ -19,7 +19,11 @@ KrawTIE is a free, open-source desktop browser extension for reading manga and m
 
 ## Reading
 
-Open a comic, click KrawTIE and choose **Start translating**. Scroll to read or select **Entire chapter** to scan the current page. You can pause and resume a scan. Press **Esc** to cancel it.
+Press **Alt+Q** or click **Translate screen** to translate the visible part of the active tab. Scroll to the next panel and press it again. You can change the shortcut at `brave://extensions/shortcuts` in Brave.
+
+Use the **KrawTIE** switch to turn the reader on or off for this tab. **Auto-translate on scroll** is off by default. Turn it on for hands-free reading. **Alt+T** toggles the reader, **Alt+R** retries the visible screen and **Alt+S** selects an area.
+
+**Entire chapter** loads missing panels before it starts translating. On sites that discard images as you scroll, it checks each panel again before capture. Pause or resume with the on-page controls. Press **Esc** to cancel.
 
 Hold **Alt** to see the original text. Shift-click a translation to compare both versions or retry that bubble. Double-click a missed bubble to try again or right-click a translation to correct it.
 

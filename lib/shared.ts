@@ -25,7 +25,7 @@ export type Options = {
   speed: keyof typeof modes;
   font: keyof typeof fonts;
   reading: boolean;
-  stopEnglish: boolean;
+  autoScroll: boolean;
   confidence: boolean;
   compact: boolean;
   monitor: boolean;
@@ -40,7 +40,7 @@ export const defaults: Options = {
   speed: "adaptive",
   font: "classic",
   reading: false,
-  stopEnglish: true,
+  autoScroll: false,
   confidence: false,
   compact: true,
   monitor: false,
@@ -90,7 +90,6 @@ export type Result = {
   elapsed: number;
   hits: number;
   warning?: string;
-  english?: boolean;
   source?: Lang;
 };
 export type Engine = {
