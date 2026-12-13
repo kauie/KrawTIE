@@ -22,18 +22,29 @@ const maxWorkers = Math.min(
 const slots = Array.from({ length: maxWorkers }, () => ({
   worker: undefined as Worker | undefined,
   busy: false,
+  abort: undefined as (() => void) | undefined,
 }));
 let idle = 0,
   disabled = false,
   local = false,
   clear = false;
+function workerFor(slot: (typeof slots)[number]) {
+  return (slot.worker ??= new Worker(
+    new URL("../../lib/reader-worker.ts", import.meta.url),
+    { type: "module" },
+  ));
+}
 function runWorker(slot: (typeof slots)[number], job: Job) {
   return new Promise<Result>((resolve, reject) => {
-    const worker = (slot.worker ??= new Worker(
-      new URL("../../lib/reader-worker.ts", import.meta.url),
-      { type: "module" },
-    ));
+    const worker = workerFor(slot);
     const timer = setTimeout(() => reject(Error("Turbo timed out")), 60000);
+    if (!job.preview)
+      slot.abort = () => {
+        clearTimeout(timer);
+        worker.terminate();
+        slot.worker = undefined;
+        resolve({ error: "View changed." } as unknown as Result);
+      };
     worker.onmessage = (e) => {
       clearTimeout(timer);
       if (e.data.error) reject(Error(e.data.error));
@@ -87,6 +98,7 @@ function pump() {
           waiting.unshift(job);
         })
         .finally(() => {
+          slot.abort = undefined;
           slot.busy = false;
           pump();
         });
@@ -118,8 +130,10 @@ function pump() {
 // Cache only results and image fingerprints, never the image data.
 const tiles = new Map<string, Result>();
 let epoch = 0;
+const hashing = new Set<Job>();
 async function submit(job: Job) {
   const f = job.frame;
+  if (job.privateTab) delete f.manualTop;
   if (!job.preview && !job.privateTab && !f.force && f.options) {
     const start = performance.now();
     const generation = epoch;
@@ -156,6 +170,7 @@ async function submit(job: Job) {
     const cached =
       tiles.get(key) ??
       (f.direct ? await readPage(key).catch(() => undefined) : undefined);
+    if (!hashing.has(job)) return;
     if (cached) {
       job.reply({
         ...cached,
@@ -181,7 +196,41 @@ async function submit(job: Job) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.to !== "ocr" || sender.id !== chrome.runtime.id || sender.tab) return;
-  if (msg.release) {
+  if (msg.warm) {
+    if (!disabled && !clear) {
+      const worker = workerFor(slots[0]);
+      if (msg.options.speed === "turbo" && msg.options.lang !== msg.options.to)
+        worker.postMessage({ warm: msg.options.lang });
+      clearTimeout(idle);
+      idle = window.setTimeout(() => {
+        clear = true;
+        pump();
+      }, 300000);
+    }
+    reply({ ok: true });
+    return;
+  }
+  if (msg.shutdown || msg.cancel !== undefined) {
+    const stale = (q: Job) =>
+      !q.preview &&
+      (msg.shutdown ||
+        (q.owner === msg.cancel && q.generation !== msg.generation));
+    for (const job of hashing)
+      if (stale(job)) {
+        hashing.delete(job);
+        job.reply({ error: "View changed." });
+      }
+    for (let i = waiting.length - 1; i >= 0; i--)
+      if (stale(waiting[i]))
+        waiting.splice(i, 1)[0].reply({ error: "View changed." });
+    if (msg.shutdown) for (const slot of slots) slot.abort?.();
+    else {
+      reply({ ok: true });
+      return;
+    }
+  }
+  if (msg.release || msg.shutdown) {
+    clearTimeout(idle);
     epoch++;
     tiles.clear();
     clear = true;
@@ -189,18 +238,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     pump();
     return;
   }
-  if (msg.cancel !== undefined) {
-    for (let i = waiting.length - 1; i >= 0; i--) {
-      const q = waiting[i];
-      if (q.owner === msg.cancel && q.generation !== msg.generation) {
-        waiting.splice(i, 1);
-        q.reply({ error: "View changed." });
-      }
-    }
-    reply({ ok: true });
-    return;
-  }
   const job = { ...msg, reply };
-  void submit(job).catch((e) => reply({ error: errorText(e) }));
+  hashing.add(job);
+  void submit(job)
+    .finally(() => hashing.delete(job))
+    .catch((e) => reply({ error: errorText(e) }));
   return true;
 });

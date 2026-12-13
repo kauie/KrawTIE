@@ -26,6 +26,10 @@ let translating: Lang | undefined,
 // Each worker processes one frame at a time. Overlap the first visible
 // frame's OCR and translator startup, then reuse that model on a cache miss.
 let warming: { lang: Lang; ready: Promise<Engine | undefined> } | undefined;
+export function warmTranslator(lang: Lang) {
+  if (!translator && !warming && (lang === "ko" || lang === "ja"))
+    warming = { lang, ready: bundled(lang, "en").catch(() => undefined) };
+}
 function discardWarm() {
   if (warming) void warming.ready.then((engine) => engine?.destroy());
   warming = undefined;
@@ -39,6 +43,7 @@ export async function release() {
   hot.clear();
   model = undefined;
   recent.clear();
+  previous = undefined;
   for (const m of old) await m?.dispose();
 }
 
@@ -305,6 +310,77 @@ function background(ctx: CanvasRenderingContext2D, r: Rect) {
   }
   return { color: "rgb(" + rgb.join(",") + ")", dark, box };
 }
+// Keep one fingerprint per CSS row and translated boxes, never screenshots.
+// Require an exact match across the overlap and leave context around the seam.
+type Screen = {
+  key: string;
+  top: number;
+  hashes: Map<number, string>;
+  blocks: Block[];
+  seam?: number;
+};
+let previous: Screen | undefined;
+async function overlapScreen(
+  frame: Frame,
+  canvas: HTMLCanvasElement,
+  scale: number,
+) {
+  const top = frame.manualTop;
+  if (
+    top === undefined ||
+    !Number.isInteger(top) ||
+    !Number.isInteger(scale) ||
+    scale < 1
+  )
+    return;
+  const key = JSON.stringify([
+    canvas.width,
+    canvas.height,
+    scale,
+    frame.lang,
+    frame.options?.auto,
+    frame.options?.to,
+    frame.options?.series,
+    frame.options?.speed,
+    frame.rules,
+  ]);
+  const pixels = canvas
+    .getContext("2d")!
+    .getImageData(0, 0, canvas.width, canvas.height).data;
+  const stride = 4 * canvas.width * scale;
+  const screen: Screen = { key, top, hashes: new Map(), blocks: [] };
+  const pending = [];
+  for (let y = top; y < top + frame.height; y++) {
+    const offset = (y - top) * stride;
+    pending.push(
+      crypto.subtle
+        .digest("SHA-256", pixels.subarray(offset, offset + stride))
+        .then((d) => screen.hashes.set(y, new Uint8Array(d).join("."))),
+    );
+  }
+  await Promise.all(pending);
+  const old = previous;
+  if (!old || old.key !== key || top <= old.top) return screen;
+  const delta = top - old.top;
+  let end = top;
+  while (
+    screen.hashes.has(end) &&
+    screen.hashes.get(end) === old.hashes.get(end)
+  )
+    end++;
+  if (end - top < frame.height * 0.4) return screen;
+  const shifted = old.blocks
+    .map((b) => ({ ...b, y: b.y - delta }))
+    .filter((b) => b.y + b.h > 0);
+  let seam = end - top - 128;
+  for (const b of shifted.sort((a, b) => b.y - a.y)) {
+    if (b.y - 36 < seam && b.y + b.h + 36 > seam) seam = Math.floor(b.y - 36);
+  }
+  if (seam < frame.height * 0.25 || shifted.some((b) => b.y < 0)) return screen;
+  screen.blocks = shifted.filter((b) => b.y + b.h < seam);
+  if (!screen.blocks.length) return screen;
+  return { ...screen, seam };
+}
 export async function processFrame(
   frame: Frame,
   preview = false,
@@ -336,7 +412,7 @@ export async function processFrame(
     lang !== o.to &&
     (lang === "ko" || lang === "ja")
   ) {
-    warming = { lang, ready: bundled(lang, "en").catch(() => undefined) };
+    warmTranslator(lang);
   }
   const bitmap = await createImageBitmap(await (await fetch(image)).blob());
   // A browser sidebar can crop the bitmap without scaling its content.
@@ -369,7 +445,43 @@ export async function processFrame(
     canvas.width,
     canvas.height,
   );
+
+  const screen = await overlapScreen(frame, canvas, scale);
+  if (screen?.seam) {
+    area.y = screen.seam;
+    area.h -= screen.seam;
+    canvas.height = area.h * scale;
+    ctx.drawImage(
+      bitmap,
+      0,
+      area.y * sy,
+      width * sx,
+      area.h * sy,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+  }
   bitmap.close();
+  // A blank gutter can have solid margins. Only skip it if the remaining
+  // pixel rows are identical, apart from at most two horizontal boundaries.
+  if (screen?.seam && scale === 1) {
+    let edges = 0;
+    for (let y = screen.top + screen.seam + 1; y < screen.top + height; y++) {
+      if (screen.hashes.get(y) !== screen.hashes.get(y - 1)) edges++;
+      if (edges > 2) break;
+    }
+    if (edges <= 2) {
+      previous = screen;
+      return {
+        blocks: screen.blocks,
+        hits: screen.blocks.length,
+        source: screen.blocks[0].source,
+        elapsed: Math.round(performance.now() - start),
+      };
+    }
+  }
   const hash = await crypto.subtle.digest(
     "SHA-256",
     ctx.getImageData(0, 0, canvas.width, canvas.height).data,
@@ -513,8 +625,8 @@ export async function processFrame(
         groups[same] = { ...g, lang: secondLang };
     }
   }
-  const blocks: Block[] = [];
-  let hits = 0,
+  const blocks: Block[] = screen?.blocks ?? [];
+  let hits = blocks.length,
     warning: string | undefined;
   for (const src of new Set(groups.map((g) => g.lang))) {
     const subset = groups.filter((g) => g.lang === src);
@@ -564,6 +676,8 @@ export async function processFrame(
       });
     }
   }
+  if (screen && !warning && blocks.every((b) => (b.score ?? 1) >= 0.85))
+    previous = screen;
   // Only flag plausible dialogue. Thin strokes and texture in the artwork
   // can produce low-scoring single-symbol detections on almost every panel.
   const retryCenters = frame.compactScan

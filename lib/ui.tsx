@@ -41,10 +41,13 @@ export function Theme({ full = false }) {
     };
     sync();
     q.addEventListener("change", sync);
-    chrome.storage.onChanged.addListener(sync);
+    const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.theme) void sync();
+    };
+    chrome.storage.onChanged.addListener(changed);
     return () => {
       q.removeEventListener("change", sync);
-      chrome.storage.onChanged.removeListener(sync);
+      chrome.storage.onChanged.removeListener(changed);
     };
   }, []);
   const title = dark ? "Use light mode" : "Use dark mode";

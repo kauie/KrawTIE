@@ -71,6 +71,7 @@ export type Frame = {
   height: number;
   area?: Rect;
   strip?: boolean;
+  manualTop?: number;
   compactScan?: boolean;
   band?: boolean;
   locked?: boolean;
@@ -104,20 +105,9 @@ export const send = async <T = any>(msg: object): Promise<T> => {
   if (!res) throw Error("KrawTIE did not respond. Reopen the extension.");
   return res;
 };
-export function siteKey(url?: string) {
-  try {
-    const u = new URL(url!);
-    if (/^https?:$/.test(u.protocol)) return "site:" + u.origin;
-  } catch {}
-  return "";
-}
-export async function prefs(site = ""): Promise<Options> {
-  const data = await chrome.storage.local.get(["prefs", site || "prefs"]);
-  return {
-    ...defaults,
-    ...(data.prefs as Partial<Options>),
-    ...(data[site] as Partial<Options>),
-  };
+export async function prefs(): Promise<Options> {
+  const { prefs } = await chrome.storage.local.get("prefs");
+  return { ...defaults, ...(prefs as Partial<Options>) };
 }
 export async function rules(): Promise<Rule[]> {
   return ((await chrome.storage.local.get("rules")).rules as Rule[]) || [];

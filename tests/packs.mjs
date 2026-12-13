@@ -80,6 +80,18 @@ try {
     "fast",
   );
   assert.equal(await page.getByLabel("Dialogue font").inputValue(), "bold");
+  page.once("dialog", (d) => d.accept());
+  await page.getByText("Reset to defaults").click();
+  await page.getByText("Settings reset.").waitFor();
+  await page.getByText("Dictionary", { exact: true }).click();
+  await page.getByText("Saved entries (1)").waitFor();
+  assert.equal(await page.locator(".entry").count(), 1);
+  await page.getByText("Languages", { exact: true }).click();
+  assert.equal(await page.getByLabel("Translate to").inputValue(), "en");
+  await page.getByLabel("Translate to").selectOption("es");
+  await page.getByText("Read panel").click();
+  await page.getByText("Mi amigo").waitFor();
+  console.log("Imported Spanish pack and dictionary still work after reset.");
   await page.getByText("Languages", { exact: true }).click();
   page.on("dialog", (d) => d.accept());
   await page.getByText("Remove downloads").click();

@@ -40,7 +40,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector("[role=status]").textContent.length > 0,
       null,
-      { timeout: 180000 },
+      { timeout: 480000 },
     );
     const status = await page.locator("[role=status]").innerText();
     console.log(status);

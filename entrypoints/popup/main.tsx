@@ -1,3 +1,4 @@
+import { usePreferences, useShortcuts } from "../../lib/preferences";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -8,14 +9,7 @@ import {
   BookOpen,
   Download,
 } from "lucide-react";
-import {
-  defaults,
-  prefs,
-  send,
-  errorText,
-  siteKey,
-  type Options,
-} from "../../lib/shared";
+import { send, errorText, type Options } from "../../lib/shared";
 import { needs, list } from "../../lib/packs";
 import { Brand, Language, Rail, Credit, Theme, Speed } from "../../lib/ui";
 type Status = {
@@ -26,56 +20,39 @@ type Status = {
 };
 function Popup() {
   const [switching, togglePending] = useState(false);
-  const [keybind, showKey] = useState("");
-  const [o, set] = useState(defaults),
-    [state, update] = useState<Status>({ running: false }),
+  const keybind = useShortcuts().scanNow;
+  const { o, save, error: saveError } = usePreferences();
+  const [state, update] = useState<Status>({ running: false }),
     [id, identify] = useState<number>(),
     [error, fail] = useState("");
-  const [site, setSite] = useState(""),
-    [remember, keep] = useState(false),
-    [stored, ready] = useState<string[]>();
+  const [stored, ready] = useState<string[]>();
   const setup = () =>
     chrome.tabs.create({
-      url:
-        chrome.runtime.getURL("setup.html") +
-        "?lang=" +
-        o.lang +
-        "&to=" +
-        o.to +
-        (remember ? "&site=" + encodeURIComponent(site) : ""),
+      url: chrome.runtime.getURL("setup.html"),
     });
-  const control = (action: string, options?: Options, tab = id) =>
-    send<Status>({ type: "control", action, id: tab, options });
+  const control = (action: string, tab = id) =>
+    send<Status>({ type: "control", action, id: tab });
   useEffect(() => {
     let timer: number;
     (async () => {
-      const shortcut = (await chrome.commands.getAll()).find(
-        (c) => c.name === "scanNow",
-      );
-      showKey(shortcut?.shortcut || "");
       const [tab] = await chrome.tabs.query({
         active: true,
         currentWindow: true,
       });
       if (!tab?.id) throw Error("Open a comic tab first.");
-      const key = siteKey(tab.url);
-      const saved = key && (await chrome.storage.local.get(key))[key];
-      const s = await control("status", undefined, tab.id);
-      set(s.running && s.options ? s.options : await prefs(key));
-      keep(Boolean(saved));
-      setSite(key);
+      const s = await control("status", tab.id);
       identify(tab.id);
       update(s);
       ready(await list());
       timer = window.setInterval(() => {
-        control("status", undefined, tab.id)
+        control("status", tab.id)
           .then(update)
           .catch(() => {});
       }, 900);
     })().catch((e) => fail(errorText(e)));
     return () => clearInterval(timer);
   }, []);
-  async function act(action: string, settings = o) {
+  async function act(action: string) {
     fail("");
     const toggling = action === "start" || action === "stop";
     if (toggling) {
@@ -83,7 +60,7 @@ function Popup() {
       update({ ...state, running: action === "start" });
     }
     try {
-      const s = await control(action, settings);
+      const s = await control(action);
       update(s);
       if (!["start", "stop", "resize", "cancelChapter"].includes(action))
         window.close();
@@ -93,13 +70,6 @@ function Popup() {
     } finally {
       if (toggling) togglePending(false);
     }
-  }
-  function save(next: Options) {
-    set(next);
-    fail("");
-    void chrome.storage.local.set({ [remember ? site : "prefs"]: next });
-    if (state.running && !needs(next, stored || []).length)
-      void act("resize", next);
   }
   const missing = stored && needs(o, stored).length > 0;
   return (
@@ -120,7 +90,7 @@ function Popup() {
       </header>
       <Rail />
       <div className="row switches reader-switches">
-        <label>
+        <label title="Start in this tab. Turning off stops every tab.">
           <input
             type="checkbox"
             role="switch"
@@ -166,26 +136,18 @@ function Popup() {
           />
           Reading mode
         </label>
-        {site && (
-          <label title={site.slice(5)}>
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => {
-                keep(e.target.checked);
-                if (e.target.checked)
-                  void chrome.storage.local.set({ [site]: o });
-                else void chrome.storage.local.remove(site);
-              }}
-            />
-            Remember site
-          </label>
-        )}
+        <button
+          className="secondary"
+          disabled={!id || switching}
+          onClick={() => act("stop")}
+        >
+          Stop all tabs
+        </button>
       </div>
       {o.series && <p className="message">Series · {o.series}</p>}
-      {(error || state.status) && (
+      {(saveError || error || state.status) && (
         <p className="message" role="status">
-          {error || state.status}
+          {saveError || error || state.status}
         </p>
       )}
       <button
@@ -201,7 +163,8 @@ function Popup() {
         ) : (
           <>
             <ScanText size={19} />
-            Translate screen {keybind && <kbd>{keybind}</kbd>}
+            Translate screen{" "}
+            <kbd>{keybind === "" ? "Unassigned" : keybind}</kbd>
           </>
         )}
       </button>

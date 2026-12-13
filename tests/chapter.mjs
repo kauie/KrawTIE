@@ -210,6 +210,7 @@ try {
             const canvas = document.createElement("canvas");
             canvas.width = 930;
             canvas.height = 900;
+            canvas.style.width = "100%";
             canvas.getContext("2d").drawImage(original, 0, -900 * i);
             el.replaceChildren(canvas);
             window.loaded.add(i);
@@ -249,6 +250,12 @@ try {
     );
     await sleep(400);
     assert.equal(await comic.evaluate(() => scrollY), 900);
+    await act("chapter");
+    await until(async () => (await get()) === 0.67);
+    await sleep(350);
+    await act("stop");
+    await until(async () => (await get()) === 1.25);
+    assert(!(await act("status")).running);
     await act("chapter");
     await until(async () => (await get()) === 0.67);
     await sleep(350);
@@ -399,7 +406,13 @@ try {
         );
       }
       await comic.evaluate(() => {
-        document.querySelector("canvas").style.width = "70%";
+        const cuts = document.querySelectorAll("[data-cut-index]");
+        for (const cut of cuts) {
+          cut.style.width = "70%";
+          cut.style.height =
+            (900 * cut.getBoundingClientRect().width) / 930 + "px";
+        }
+        if (!cuts.length) document.querySelector("canvas").style.width = "70%";
       });
       await sleep(480);
       await comic.evaluate(() => scrollTo(0, (900 * 8 * 700) / 930));
@@ -417,7 +430,9 @@ try {
       );
       await comic.evaluate(() => {
         scrollTo(0, 0);
-        document.querySelector("canvas").style.width = "";
+        const cuts = document.querySelectorAll("[data-cut-index]");
+        for (const cut of cuts) cut.style.cssText = "width:930px;height:900px";
+        if (!cuts.length) document.querySelector("canvas").style.width = "";
       });
       await sleep(420);
     }

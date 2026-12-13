@@ -1,3 +1,4 @@
+import { usePreferences, Shortcuts } from "../../lib/preferences";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import { Check, ImagePlus, ScanText, ShieldCheck, Trash2 } from "lucide-react";
@@ -8,10 +9,8 @@ import {
   fonts,
   type Options,
   type Rule,
-  defaults,
   errorText,
   languages,
-  prefs,
   send,
   type Lang,
   type Result,
@@ -195,7 +194,7 @@ function Preview({
     </section>
   );
 }
-const query = new URLSearchParams(location.search);
+
 function Dictionary({ o }: { o: Options }) {
   const [query, search] = useState("");
   const [book, set] = useState<Rule[]>([]);
@@ -210,8 +209,8 @@ function Dictionary({ o }: { o: Options }) {
   const refresh = () => rules().then(set);
   useEffect(() => {
     void refresh();
-    const sync = () => {
-      void refresh();
+    const sync = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.rules) void refresh();
     };
     chrome.storage.onChanged.addListener(sync);
     return () => chrome.storage.onChanged.removeListener(sync);
@@ -334,35 +333,24 @@ function Dictionary({ o }: { o: Options }) {
   );
 }
 function Setup() {
-  const [o, set] = useState(defaults),
-    [stored, store] = useState<string[]>([]),
+  const { o, save, error } = usePreferences();
+  const [message, notify] = useState("");
+  const [stored, store] = useState<string[]>([]),
     [busy, lock] = useState(false),
     [count, setCount] = useState(0),
-    [tab, select] = useState("Languages"),
-    [sites, setSites] = useState<string[]>([]);
-  const site = query.get("site")?.match(/^site:https?:\/\/[^/]+$/)?.[0] || "";
+    [tab, select] = useState("Languages");
   const refresh = async () => {
     store(await list());
     setCount(await countCache());
-    setSites(
-      Object.keys(await chrome.storage.local.get(null)).filter((k) =>
-        k.startsWith("site:"),
-      ),
-    );
   };
   useEffect(() => {
-    const sync = async () => {
-      await refresh();
-      set(await prefs(site));
+    void refresh();
+    const sync = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.packTime) void refresh();
     };
-    void sync();
     chrome.storage.onChanged.addListener(sync);
     return () => chrome.storage.onChanged.removeListener(sync);
   }, []);
-  function save(n: Options) {
-    set(n);
-    void chrome.storage.local.set({ [site || "prefs"]: n });
-  }
   const ready = has(ids(o.lang, o.to), stored);
   return (
     <main className="setup">
@@ -374,11 +362,8 @@ function Setup() {
         </div>
       </header>
       <h1>Reader settings</h1>
-      {site && (
-        <p>
-          Settings for {site.slice(5)} · <a href="setup.html">Edit defaults</a>
-        </p>
-      )}
+      <p>Changes save automatically and apply to every tab.</p>
+      {error && <p role="alert">{error}</p>}
       <nav>
         {["Languages", "Reading", "Dictionary"].map((t) => (
           <button
@@ -469,8 +454,8 @@ function Setup() {
                   type="text"
                   maxLength={80}
                   placeholder="Global glossary"
-                  key={site}
-                  defaultValue={o.series}
+                  value={o.series}
+                  onChange={(e) => save({ ...o, series: e.target.value })}
                   onBlur={(e) => save({ ...o, series: e.target.value.trim() })}
                 />
               </label>
@@ -509,7 +494,7 @@ function Setup() {
               </p>
             </section>
             <section>
-              <h2>Remembered sites</h2>
+              <h2>Reading data</h2>
               <button
                 className="secondary"
                 onClick={async (e) => {
@@ -526,39 +511,45 @@ function Setup() {
               >
                 Clear reading positions
               </button>
-              {!sites.length && (
-                <p>
-                  Turn on Remember site in the popup to save that site’s
-                  preferences.
-                </p>
-              )}
-              {sites.map((k) => (
-                <div className="key row" key={k}>
-                  {k.slice(5)}
-                  <button
-                    onClick={async () => {
-                      await chrome.storage.local.remove(k);
-                      if (k === site) location.href = "setup.html";
-                      else await refresh();
-                    }}
-                  >
-                    Forget
-                  </button>
-                </div>
-              ))}
+            </section>
+            <section>
+              <h2>Reset settings</h2>
+              <p>
+                Restore reading, language and theme defaults. Keep language
+                packs, glossary entries, corrections, cached translations,
+                reading positions and shortcuts.
+              </p>
+              <button
+                className="secondary"
+                onClick={async () => {
+                  if (
+                    !confirm(
+                      "Reset KrawTIE settings in every tab? Your saved data and keyboard shortcuts will stay.",
+                    )
+                  )
+                    return;
+                  try {
+                    await send({ type: "resetPreferences" });
+                    notify("Settings reset.");
+                  } catch (e) {
+                    notify(errorText(e));
+                  }
+                }}
+              >
+                Reset to defaults
+              </button>
+              <p role="status">{message}</p>
             </section>
           </div>
           <div>
+            <Shortcuts />
             <section>
-              <h2>Reading shortcuts</h2>
+              <h2>Reading controls</h2>
               {[
                 ["Show original", "Hold Alt"],
                 ["Retry missed text", "Double-click the image"],
                 ["Reveal original text", "Double-click a bubble"],
                 ["Edit translation", "Right-click"],
-                ["Start or stop", "Alt + T"],
-                ["Translate again", "Alt + R"],
-                ["Select area", "Alt + S"],
                 ["Cancel chapter scan", "Esc"],
               ].map(([a, b]) => (
                 <div key={a} className="key row">

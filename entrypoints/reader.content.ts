@@ -4,8 +4,6 @@ import { defineContentScript } from "wxt/utils/define-content-script";
 import {
   defaults,
   saveRule,
-  siteKey,
-  prefs,
   languages,
   errorText,
   send,
@@ -721,6 +719,18 @@ export default defineContentScript({
       busy++;
       last = performance.now();
       if (!chapter) status = "Reading dialogue…";
+      const feedback = manual
+        ? window.setTimeout(() => {
+            if (
+              running &&
+              version === revision &&
+              !alt &&
+              !chapter &&
+              !document.hidden
+            )
+              notice("Reading dialogue…", 1400);
+          }, 350)
+        : undefined;
       try {
         if (!whole && !force && !crop && options.speed === "turbo") {
           if (await directView(version)) return true;
@@ -740,6 +750,7 @@ export default defineContentScript({
             options,
             area: box,
             band: !!band,
+            manualTop: manual && !box ? y : undefined,
             compactScan: whole && compacting,
             strip: !!strip,
             force: force && !whole && !manual,
@@ -838,6 +849,7 @@ export default defineContentScript({
                 " s"
               : "No new dialogue");
         render();
+        if (manual && !alt && result.blocks.length) notice(status, 1100);
         if (manual && !result.blocks.length)
           notice("No dialogue found on this screen.", 1600);
         return true;
@@ -851,6 +863,7 @@ export default defineContentScript({
           notice(status);
         return false;
       } finally {
+        clearTimeout(feedback);
         busy--;
         if (pending && !chapter) void scan();
       }
@@ -918,6 +931,7 @@ export default defineContentScript({
       status = "Chapter scan canceled";
       schedule(100);
     }
+    const verifiedPanels = new WeakMap<Element, string>();
     async function chapterScan(manualResize = false) {
       if (chapter) return;
       invalidate(interrupted);
@@ -1034,7 +1048,7 @@ export default defineContentScript({
           return;
         const initialWidth = largest.w;
         const target = initialWidth >= 650 ? 0.67 : 0.75;
-        allowHalf = initialWidth >= 900 && !discoveryZoom;
+        allowHalf = initialWidth >= 900 && !discoveryZoom && !slots.length;
         if (!(await zoom(target))) {
           if (live() && discoveryZoom)
             throw Error("Could not set a readable zoom level.");
@@ -1105,7 +1119,17 @@ export default defineContentScript({
           Array.from(document.images).filter(waitingImage);
         const missing = (el: Element) =>
           !el.querySelector("canvas") && !el.querySelector("img")?.naturalWidth;
-        const virtual = Array.from(slots).some(missing);
+        const identity = (el: Element) =>
+          JSON.stringify([
+            url,
+            el.getAttribute("data-cut-index"),
+            el.getAttribute("data-src"),
+          ]);
+        const verified = (el: Element) =>
+          verifiedPanels.get(el) === identity(el);
+        const virtual = Array.from(slots).some(
+          (el) => missing(el) && !verified(el),
+        );
         if (!virtual && !pendingImages().length) return live();
         const loading = (n: number) => {
           status = meter.textContent = "Loading panels · " + n + "%";
@@ -1115,13 +1139,20 @@ export default defineContentScript({
         jump(0);
         if (virtual && canZoom && slots.length > 4)
           discoveryZoom = await zoom(0.25);
-        const seen = new Set<string>();
+        const seen = new Set<string>(
+          Array.from(slots)
+            .filter(verified)
+            .map((el) => el.getAttribute("data-cut-index")!),
+        );
         for (let step = 0; step < 500 && (await gate()); step++) {
           await draw();
           if (!live()) return false;
           if (!(await waitForPanels())) break;
           for (const el of document.querySelectorAll("[data-cut-index]")) {
-            if (!missing(el)) seen.add(el.getAttribute("data-cut-index")!);
+            if (!missing(el)) {
+              verifiedPanels.set(el, identity(el));
+              seen.add(el.getAttribute("data-cut-index")!);
+            }
           }
           const height = document.documentElement.scrollHeight;
           loading(
@@ -1348,7 +1379,11 @@ export default defineContentScript({
         reply(true);
         return;
       }
-      if (msg.action === "stop") stop();
+      if (msg.action === "stop") {
+        if (running) stop();
+        void cleanup.finally(() => reply(info()));
+        return true;
+      }
       if (msg.action === "cancelChapter") cancelChapter();
       if (
         ["start", "scanNow", "retry", "select", "resize", "chapter"].includes(
@@ -1357,7 +1392,7 @@ export default defineContentScript({
       ) {
         const changed =
           location.href !== url ||
-          ["lang", "auto", "to", "reading", "series", "speed"].some(
+          ["lang", "auto", "to", "series"].some(
             (k) => msg.options[k] !== options[k as keyof Options],
           );
         const starting = !running,
@@ -1424,7 +1459,7 @@ export default defineContentScript({
       host.style.setProperty("visibility", "visible", "important");
     }
     chrome.runtime.onMessage.addListener(listener);
-    const settings = async (
+    const settings = (
       changes: Record<string, chrome.storage.StorageChange>,
     ) => {
       if (changes.positionsCleared) {
@@ -1432,23 +1467,23 @@ export default defineContentScript({
         historyRevision++;
       }
       if (!running) return;
-      const key = siteKey(location.href);
-      if (
-        !changes.rules &&
-        !changes.packTime &&
-        !changes.prefs &&
-        !changes[key]
-      )
-        return;
-      const n = await prefs(key);
-      if (!running) return;
+      if (changes.prefs)
+        listener(
+          {
+            action: "resize",
+            options: {
+              ...defaults,
+              ...(changes.prefs.newValue as Partial<Options>),
+            },
+          },
+          {},
+          () => {},
+        );
       if (changes.rules || changes.packTime) {
         cancelChapter();
         invalidate();
         schedule(50, false, undefined, !options.autoScroll);
       }
-      if (changes.prefs || changes[key])
-        listener({ action: "resize", options: n }, {}, () => {});
     };
     chrome.storage.onChanged.addListener(settings);
     ctx.onInvalidated(() => {
@@ -1567,7 +1602,12 @@ export default defineContentScript({
       if (!running) return;
       if (document.hidden) {
         cancelChapter();
+        clearTimeout(timer);
+        pending = false;
+        forced = once = false;
+        region = undefined;
         revision++;
+        void send({ type: "cancel", generation: revision }).catch(() => {});
         show();
       } else schedule(150);
     });
@@ -1600,6 +1640,7 @@ export default defineContentScript({
         }
         if (e.key === "Alt" && !e.repeat) {
           alt = true;
+          label.hidden = true;
           layer.style.visibility = "hidden";
         }
         if (

@@ -1,44 +1,116 @@
-# KrawTIE
+<h1 align="center"><img src="public/logo.svg" width="32" alt=""> KrawTIE</h1>
 
-KrawTIE is a free, open-source desktop browser extension for reading manga and manhwa. Korean and Japanese translation into English works offline from the first page. Images and dialogue stay on your device.
+<p align="center">
+  Read manga and manhwa in English. Translate Korean and Japanese speech bubbles offline.
+</p>
 
-[Download the desktop ZIP from GitHub Releases](https://github.com/kauie/KrawTIE/releases/latest)
+<p align="center">
+  <a href="https://github.com/kauie/KrawTIE/releases/latest"><img src="https://img.shields.io/github/v/release/kauie/KrawTIE?color=ff754d" alt="Latest release"></a>
+  <a href="https://github.com/kauie/KrawTIE/releases"><img src="https://img.shields.io/github/downloads/kauie/KrawTIE/total?color=ffad80" alt="Total downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-59636e" alt="MIT license"></a>
+</p>
+
+<p align="center"><img src="public/rail.svg" width="720" alt="A train crossing a bridge at sunset"></p>
+
+<p align="center">
+  <strong><a href="https://github.com/kauie/KrawTIE/releases/latest">Download the desktop ZIP</a></strong> ·
+  <a href="#installation">Install</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="https://github.com/kauie/KrawTIE/issues">Report a bug</a>
+</p>
+
+KrawTIE is a free, open-source browser extension. Open a comic and press **Alt+Q** to translate the dialogue on screen. Hold **Alt** to see the original.
 
 ## Installation
 
-| Browser | Extensions page |
+1. Download the desktop ZIP from [GitHub Releases](https://github.com/kauie/KrawTIE/releases/latest) and extract it to a folder you plan to keep.
+2. Open your browser's extensions page and turn on **Developer mode**.
+3. Click **Load unpacked** and select the folder containing `manifest.json`.
+
+| Desktop browser | Extensions page |
 | --- | --- |
 | Brave | `brave://extensions` |
 | Google Chrome | `chrome://extensions` |
 | Microsoft Edge | `edge://extensions` |
 | Opera GX | `opera://extensions` |
 
-1. Extract the desktop ZIP.
-2. Open your browser’s extensions page and turn on **Developer mode**.
-3. Click **Load unpacked** and select the folder containing `manifest.json`.
+**Updating?** Extract the new ZIP into the same folder, then click **Reload** on the KrawTIE card and refresh your comic tabs. Keep the extension installed to retain your saved data.
+
+Korean and Japanese come with the extension. For Chinese or a different output language, open **Settings → Languages**.
 
 ## Reading
 
-Press **Alt+Q** or click **Translate screen** to translate the visible part of the active tab. Scroll to the next panel and press it again. You can change the shortcut at `brave://extensions/shortcuts` in Brave.
+<table>
+<tr>
+<td align="center" width="39%"><img src="docs/popup.png" width="280" alt="KrawTIE popup with language, speed and text size controls"></td>
+<td width="61%">
+<p><strong>Translate screen</strong> reads the visible part of the tab. Scroll to the next panel and press <kbd>Alt</kbd> + <kbd>Q</kbd> again.</p>
+<p><strong>Auto-translate on scroll</strong> is off by default. Turn on KrawTIE in the comic tab, then enable this switch to keep reading hands-free.</p>
+<p><strong>Entire chapter</strong> loads missing panels before translating. Keep the tab active. Use the on-page controls to pause or resume, or press <kbd>Esc</kbd> to cancel.</p>
+<p>Turning KrawTIE off stops all readers, including those in other windows.</p>
+</td>
+</tr>
+</table>
 
-Use the **KrawTIE** switch to turn the reader on or off for this tab. **Auto-translate on scroll** is off by default. Turn it on for hands-free reading. **Alt+T** toggles the reader, **Alt+R** retries the visible screen and **Alt+S** selects an area.
+<details>
+<summary>See a translated speech bubble</summary>
 
-**Entire chapter** loads missing panels before it starts translating. On sites that discard images as you scroll, it checks each panel again before capture. Pause or resume with the on-page controls. Press **Esc** to cancel.
+<p align="center"><img src="docs/overlay.png" width="480" alt="A sample Korean bubble translated to Let's meet again"></p>
 
-Hold **Alt** to see the original text. Shift-click a translation to compare both versions or retry that bubble. Double-click a missed bubble to try again or right-click a translation to correct it.
+</details>
 
-To add Chinese or change the language you read in, open **Settings → Languages**.
+## Shortcuts
+
+| Default | Action |
+| --- | --- |
+| **Alt+Q** | Translate the visible screen |
+| **Alt+T** | Start in this tab or stop all readers |
+| **Alt+R** | Scan the screen again |
+| **Alt+S** | Select an area to translate |
+| Hold **Alt** | Show the original text |
+| **Esc** | Cancel a chapter scan |
+
+To change a shortcut or assign a missing one, open **Settings → Reading → Change shortcuts**.
+
+Double-click a missed bubble to retry. Shift-click a translation to compare it with the original, or right-click to correct it.
 
 ## Performance
 
-Choose **Turbo** in the popup for fast reading. It reads ahead, runs several scans at once on capable devices and checks uncertain text. It uses more CPU and memory. **Adaptive** is the default. **Maximum speed** scans while you scroll. **Battery saver** waits until you stop.
+| Mode | How it works |
+| --- | --- |
+| Adaptive (default) | Balances speed and battery use. |
+| Battery saver | Waits until you stop scrolling. |
+| Maximum speed | Scans while you scroll. |
+| Turbo | Reads ahead and runs scans in parallel when possible. Uses more CPU and memory. |
 
-**Entire chapter** reads loaded images directly when the site allows it. Otherwise it scrolls through the page and takes screenshots. Keep the tab active. In Turbo, **Automatic compact scanning** temporarily zooms out to fit more panels into each screenshot. KrawTIE checks uncertain text at 100% and restores your view when the scan finishes or you cancel. You can turn this off under **Settings → Reading**.
+<details>
+<summary>Chapter scanning and zoom</summary>
 
-You can zoom in or out after scanning. Translations follow the comic panels as long as KrawTIE can identify them. If you interrupt a scan, choose **Entire chapter** again to resume on the same page.
+KrawTIE reads comic images directly when the site allows it. Otherwise, it scrolls through the chapter and takes temporary screenshots. Some sites unload panels as you scroll, so KrawTIE checks them again before capture.
 
-The **Performance monitor** is off by default, even in Turbo. Turn it on in **Settings → Reading** to see processing time, worker count and cache hits. You can also enable confidence markers and reading position memory there. Dotted outlines flag uncertain text recognition. For a series glossary, enter the same series name under **Reading** and **Dictionary**. Leave it blank for global entries.
+In Turbo, **Automatic compact scanning** can zoom out to fit more panels on screen. KrawTIE rechecks uncertain text at 100% and restores your view when you finish or cancel. You can disable compact scanning under **Settings → Reading**.
 
-KrawTIE can reuse translations for up to 160 image sections for seven days. It saves text and bubble positions locally. It never saves screenshots. To remove saved translations, open **Settings → Languages** and click **Clear**. You can clear reading positions separately under **Reading**.
+If you change the zoom yourself, translations follow the panels as long as KrawTIE can still identify them. To resume an interrupted scan, choose **Entire chapter** again on the same page.
 
-Made by [@kauie](https://github.com/kauie). KrawTIE is available under the [MIT License](LICENSE).
+</details>
+
+<details>
+<summary>Reading preferences and glossary</summary>
+
+Settings save automatically across tabs and windows in the same browser profile.
+
+Under **Settings → Reading**, you can remember your place, mark uncertain text with dotted outlines or enable the **Performance monitor**. The monitor is off by default. It shows processing time, worker count and cache hits.
+
+To keep character names consistent within a series, enter the same series name under **Reading** and **Dictionary**. Leave it blank for entries that apply everywhere.
+
+</details>
+
+## Privacy and saved data
+
+Recognition and translation run on your device. KrawTIE never saves screenshots. It can reuse text and bubble positions from up to 160 image sections for seven days.
+
+- **Settings → Languages → Clear** removes cached translations.
+- **Settings → Reading → Clear reading positions** removes saved places.
+- **Settings → Reading → Reset to defaults** restores preferences and the system theme. It keeps your language packs, glossary, corrections, cached translations, reading positions and shortcuts.
+
+Made by [@kauie](https://github.com/kauie) · [MIT License](LICENSE)

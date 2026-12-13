@@ -2,7 +2,7 @@ import { changeZoom } from "../lib/zoom";
 import { defineBackground } from "wxt/utils/define-background";
 import {
   prefs,
-  siteKey,
+  defaults,
   rules,
   send,
   errorText,
@@ -137,12 +137,82 @@ export default defineBackground(() => {
       })),
     };
   }
-  async function control(id: number, action: string, options?: Options) {
+  let writes = Promise.resolve();
+  function savePreferences(patch?: Partial<Options>) {
+    const result = writes.then(async () => {
+      if (!patch)
+        await chrome.storage.local.set({ prefs: defaults, theme: "system" });
+      else
+        await chrome.storage.local.set({
+          prefs: { ...(await prefs()), ...patch },
+        });
+    });
+    writes = result.catch(() => {});
+    return result.then(() => ({ ok: true }));
+  }
+  // Reloading an unpacked extension can skip onInstalled. Retry interrupted
+  // migrations on worker startup and mark completion only after removal.
+  async function migrateSiteSettings() {
+    const storage = chrome.storage.local;
+    if (
+      (await storage.get("globalPreferencesMigrated")).globalPreferencesMigrated
+    )
+      return;
+    const keys =
+      typeof storage.getKeys === "function"
+        ? await storage.getKeys()
+        : Object.keys(await storage.get(null));
+    const obsolete = keys.filter((k) => k.startsWith("site:"));
+    if (obsolete.length) await storage.remove(obsolete);
+    await storage.set({ globalPreferencesMigrated: true });
+  }
+  void migrateSiteSettings().catch((e) =>
+    console.warn("Settings migration failed", errorText(e)),
+  );
+  async function stopAll() {
+    const tabs = await chrome.tabs.query({});
+    await Promise.allSettled(
+      tabs.filter((t) => t.id && !t.discarded).map((t) => tell(t.id!, "stop")),
+    );
+    const leases = await chrome.storage.session.get(null);
+    await Promise.allSettled(
+      Object.entries(leases)
+        .filter(([k]) => k.startsWith("compact:"))
+        .map(([k, v]) =>
+          changeZoom(Number(k.slice(8)), (v as { owner: string }).owner),
+        ),
+    );
+    await creating?.catch(() => {});
+    await chrome.runtime
+      .sendMessage({ to: "ocr", shutdown: true })
+      .catch(() => {});
+    return { running: false };
+  }
+  let actions = Promise.resolve();
+  function control(id: number, action: string) {
+    if (action === "status")
+      return tell(id, "status").catch(() => ({ running: false }));
+    const result = actions.then(() => perform(id, action));
+    actions = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+  async function perform(id: number, action: string) {
+    if (action === "stop") return stopAll();
     const status = await tell(id, "status").catch(() => null);
-    if (action === "status") return status ?? { running: false };
-    if (action === "stop" || (action === "toggle" && status?.running))
-      return status ? tell(id, "stop") : { running: false };
-    if (action === "scanNow" || options?.speed === "turbo")
+    if (action === "toggle" && status?.running) return stopAll();
+    if (action === "toggle") action = "start";
+    await writes;
+    const options = await prefs();
+    if (action === "start" && options.speed !== "eco") {
+      await prepare()
+        .then(() =>
+          chrome.runtime.sendMessage({ to: "ocr", warm: true, options }),
+        )
+        .catch(() => {});
+    } else if (action === "scanNow" || options.speed === "turbo")
       void prepare().catch(() => {});
     if (!status) {
       try {
@@ -156,13 +226,7 @@ export default defineBackground(() => {
         );
       }
     }
-    return tell(id, action === "toggle" ? "start" : action, {
-      options:
-        options ??
-        (status?.running
-          ? status.options
-          : await prefs(siteKey((await chrome.tabs.get(id)).url))),
-    });
+    return tell(id, action, { options });
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && (changes.packTime || changes.rules)) {
@@ -226,9 +290,11 @@ export default defineBackground(() => {
       }
       if (!sender.url?.startsWith(chrome.runtime.getURL("")))
         throw Error("Invalid request.");
+      if (msg.type === "savePreferences")
+        return savePreferences(msg.patch ?? {});
+      if (msg.type === "resetPreferences") return savePreferences();
       if (msg.type === "preview") return process(msg.frame, true);
-      if (msg.type === "control")
-        return control(msg.id, msg.action, msg.options);
+      if (msg.type === "control") return control(msg.id, msg.action);
       throw Error("Unknown request.");
     };
     run().then(reply, (e) => reply({ error: errorText(e) }));

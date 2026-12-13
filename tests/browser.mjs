@@ -107,7 +107,14 @@ try {
     throw Error(JSON.stringify([await act("status"), await rendered()]));
   }
   const dialogue = async () =>
-    until(async () => (await rendered()).find((a) => /[a-z]/i.test(a.text)));
+    until(async () =>
+      (await rendered()).find(
+        (a) =>
+          /[a-z]/i.test(a.text) &&
+          !a.text.includes("translated ·") &&
+          a.text !== "Reading dialogue…",
+      ),
+    );
   // Only already loaded pages are tested offline. No network fallback is possible.
   await worker.evaluate((id) => chrome.tabs.setZoom(id, 1), tab.id);
   await context.setOffline(true);
