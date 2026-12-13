@@ -29,7 +29,9 @@ To add Chinese or change the language you read in, open **Settings → Languages
 
 Choose **Turbo** in the popup for fast reading. It reads ahead, runs several scans at once on capable devices and checks uncertain text. It uses more CPU and memory. **Adaptive** is the default. **Maximum speed** scans while you scroll. **Battery saver** waits until you stop.
 
-**Entire chapter** reads loaded images directly when the site allows it. Otherwise it scrolls through the page and takes screenshots. Keep the tab active. Scans can take longer on sites that load images as you scroll.
+**Entire chapter** reads loaded images directly when the site allows it. Otherwise it scrolls through the page and takes screenshots. Keep the tab active. In Turbo, **Automatic compact scanning** temporarily zooms out to fit more panels into each screenshot. KrawTIE checks uncertain text at 100% and restores your view when the scan finishes or you cancel. You can turn this off under **Settings → Reading**.
+
+You can zoom in or out after scanning. Translations follow the comic panels as long as KrawTIE can identify them. If you interrupt a scan, choose **Entire chapter** again to resume on the same page.
 
 The **Performance monitor** is off by default, even in Turbo. Turn it on in **Settings → Reading** to see processing time, worker count and cache hits. You can also enable confidence markers and reading position memory there. Dotted outlines flag uncertain text recognition. For a series glossary, enter the same series name under **Reading** and **Dictionary**. Leave it blank for global entries.
 

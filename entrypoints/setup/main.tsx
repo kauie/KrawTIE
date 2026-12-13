@@ -484,6 +484,10 @@ function Setup() {
                   ["reading", "Hide site menus and sidebars"],
                   ["confidence", "Mark uncertain text with a dotted outline"],
                   [
+                    "compact",
+                    "Automatic compact scanning · Turbo zooms out during Entire chapter and restores your view afterward",
+                  ],
+                  [
                     "monitor",
                     "Performance monitor · time, workers and cache hits",
                   ],

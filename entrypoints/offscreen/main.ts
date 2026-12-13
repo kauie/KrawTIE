@@ -132,6 +132,8 @@ async function submit(job: Job) {
       !!f.direct,
       f.area,
       f.strip,
+      f.compactScan,
+      f.band,
       f.dpr,
       digest.join("."),
       f.width,

@@ -1,3 +1,4 @@
+import { Layout, panels, bookmark } from "../lib/layout";
 import { discover, pixels, validTile, type Tile } from "../lib/pages";
 import { defineContentScript } from "wxt/utils/define-content-script";
 import {
@@ -293,7 +294,28 @@ export default defineContentScript({
           document.documentElement.append(distraction);
       } else distraction.remove();
     }
-    function invalidate() {
+    let resizeTimer = 0,
+      resumeAfterResize = false,
+      compacting = false,
+      changingZoom = false,
+      interrupted = false;
+    let cleanup: Promise<void> = Promise.resolve(),
+      restoreView: (() => Promise<void>) | undefined;
+    const layout = new Layout(() => {
+      if (running && !changingZoom) {
+        if (chapter) {
+          resumeAfterResize = true;
+          cancelChapter();
+        }
+        reset();
+      }
+    });
+    function reflow() {
+      intervals = [];
+      blocks = layout.reflow(blocks, cover);
+      render(true);
+    }
+    function invalidate(preserve = false) {
       revision++;
       metrics = "";
       report.textContent = "";
@@ -304,9 +326,13 @@ export default defineContentScript({
       pending = false;
       hidden = "";
       host.style.setProperty("visibility", "visible", "important");
-      blocks = [];
-      intervals = [];
-      source = undefined;
+      if (!preserve) {
+        layout.clear();
+        blocks = [];
+        intervals = [];
+        source = undefined;
+        interrupted = false;
+      } else reflow();
       region = undefined;
       forced = false;
       render(true);
@@ -316,6 +342,9 @@ export default defineContentScript({
       label.hidden = true;
     }
     function stop(reason = "") {
+      clearTimeout(resizeTimer);
+      resumeAfterResize = false;
+      if (restoreView) cleanup = restoreView();
       running = false;
       chapter = false;
       chapterId++;
@@ -513,6 +542,7 @@ export default defineContentScript({
           blocks = blocks.slice(-3000);
           intervals = [];
         }
+        layout.record(panels(), incoming, t.top, t.top + t.height, true);
         cover(t.top, t.top + t.height);
         if (!ahead || chapter) stats(r);
         render();
@@ -589,7 +619,10 @@ export default defineContentScript({
         while (!failed && (await gate())) {
           const i = cursor++;
           if (i >= tiles.length) return;
-          if (!(await readTile(tiles[i], version, i > 0))) {
+          if (
+            !covered(tiles[i]) &&
+            !(await readTile(tiles[i], version, i > 0))
+          ) {
             failed = true;
             return;
           }
@@ -634,7 +667,8 @@ export default defineContentScript({
       pending = false;
       forced = force;
       region = box;
-      if (!running || document.hidden || chapter || area) return;
+      if (!running || document.hidden || chapter || area || changingZoom)
+        return;
       if (!force && !box && uncovered() === null) {
         if (!status.startsWith("Chapter")) status = "Ready · saved view";
         if (options.speed === "turbo") {
@@ -648,7 +682,10 @@ export default defineContentScript({
         void scan();
       }, delay);
     }
-    async function scan(whole = false) {
+    const retries = new Set<number>();
+    let poorFrames = 0,
+      largeKorean = false;
+    async function scan(whole = false, retry = false) {
       if ((busy && !whole) || !running || document.hidden || area) return false;
       const crop = region,
         force = forced || whole,
@@ -657,7 +694,23 @@ export default defineContentScript({
       region = undefined;
       forced = false;
       if (strip === null) return true;
-      const box = crop || strip;
+      const snapshot = panels();
+      const visible = snapshot.filter(
+        (p) => p.y < scrollY + innerHeight && p.y + p.h > scrollY && p.w >= 300,
+      );
+      const x0 = Math.max(
+        0,
+        Math.floor(Math.min(...visible.map((p) => p.x)) - scrollX - 8),
+      );
+      const x1 = Math.min(
+        innerWidth,
+        Math.ceil(Math.max(...visible.map((p) => p.x + p.w)) - scrollX + 8),
+      );
+      const band =
+        whole && compacting && x1 > x0 && x1 - x0 < innerWidth * 0.94
+          ? { x: x0, y: 0, w: x1 - x0, h: innerHeight }
+          : undefined;
+      const box = crop || strip || band;
       const version = revision,
         id = version + "-" + ++serial,
         x = scrollX,
@@ -683,6 +736,8 @@ export default defineContentScript({
             locked: !!source,
             options,
             area: box,
+            band: !!band,
+            compactScan: whole && compacting,
             strip: !!strip,
             force: force && !whole,
           },
@@ -724,6 +779,40 @@ export default defineContentScript({
           x: b.x + x,
           y: b.y + y,
         }));
+        if (retry) {
+          for (let i = incoming.length - 1; i >= 0; i--) {
+            const n = incoming[i];
+            if (
+              blocks.some(
+                (b) =>
+                  b.score != null &&
+                  b.score > (n.score ?? 0) &&
+                  Math.abs(b.y + b.h / 2 - n.y - n.h / 2) <
+                    Math.min(b.h, n.h) * 0.5 &&
+                  Math.abs(b.x + b.w / 2 - n.x - n.w / 2) <
+                    Math.min(b.w, n.w) * 0.5,
+              )
+            )
+              incoming.splice(i, 1);
+          }
+        }
+        layout.record(snapshot, incoming, start, end, !crop);
+        if (whole && compacting && result.largeKorean) largeKorean = true;
+        if (whole && compacting)
+          poorFrames =
+            result.retryAtFull &&
+            (!incoming.length || incoming.every((b) => (b.score ?? 1) < 0.86))
+              ? poorFrames + 1
+              : 0;
+        if (whole && compacting && result.retryAtFull) {
+          const weak = incoming.filter((b) => (b.score ?? 1) < 0.86);
+          for (const center of result.retryCenters ?? [])
+            retries.add(center + y);
+          for (const b of weak) retries.add(b.y + b.h / 2);
+          if (!weak.length && !result.retryCenters?.length)
+            for (let py = start; py < end; py += innerHeight * 0.45)
+              retries.add(Math.min(end - 1, py + innerHeight * 0.22));
+        }
         if (!crop || incoming.length) {
           blocks = blocks
             .filter((b) => {
@@ -832,6 +921,8 @@ export default defineContentScript({
     let captured: (() => void) | undefined;
     function cancelChapter() {
       if (!chapter) return;
+      interrupted = true;
+      if (restoreView) cleanup = restoreView();
       chapter = false;
       chapterId++;
       revision++;
@@ -840,11 +931,20 @@ export default defineContentScript({
       status = "Chapter scan canceled";
       schedule(100);
     }
-    async function chapterScan() {
-      invalidate();
+    async function chapterScan(manualResize = false) {
+      if (chapter) return;
+      invalidate(interrupted);
+      interrupted = false;
+      retries.clear();
+      poorFrames = 0;
+      largeKorean = false;
       chapter = true;
-      const run = ++chapterId,
-        origin = scrollY;
+      const run = ++chapterId;
+      await cleanup;
+      if (!chapter || chapterId !== run) return;
+      clearTimeout(savedTimer);
+      const restorePosition = bookmark(),
+        page = location.href;
       panel.className = "panel";
       const meter = document.createElement("span");
       panel.append(meter);
@@ -869,6 +969,169 @@ export default defineContentScript({
         while (live() && paused) await pause(80);
         return live();
       };
+      let leased = false;
+      const settle = async () => {
+        await Promise.race([draw(), pause(120)]);
+        await pause(32);
+      };
+      const zoom = async (target: number) => {
+        if (!live()) return false;
+        changingZoom = true;
+        leased = true;
+        try {
+          const z = await send<{
+            zoom: number;
+            manual?: boolean;
+            unsupported?: boolean;
+          }>({ type: "chapterZoom", run, target });
+          await settle();
+          if (
+            !live() ||
+            z.manual ||
+            z.unsupported ||
+            Math.abs(z.zoom - target) > 0.012
+          )
+            return false;
+          reflow();
+          return true;
+        } catch {
+          return false;
+        } finally {
+          if (run === chapterId) changingZoom = false;
+        }
+      };
+      const restore = async () => {
+        restoreView = undefined;
+        changingZoom = true;
+        compacting = false;
+        try {
+          if (leased) {
+            await send({ type: "chapterZoom", run }).catch(() =>
+              send({ type: "chapterZoom", run }),
+            );
+            await settle();
+          }
+          if (location.href === page) {
+            restorePosition();
+            if (running && leased) reflow();
+          }
+        } catch {
+          notice("Could not restore zoom. Check the browser zoom control.");
+        } finally {
+          changingZoom = false;
+          if (resumeAfterResize && running && !chapter) reset();
+        }
+      };
+      restoreView = restore;
+      let allowHalf = false;
+      const compact = async () => {
+        if (
+          manualResize ||
+          !options.compact ||
+          options.speed !== "turbo" ||
+          !live()
+        )
+          return;
+        const list = panels().filter((p) => p.w >= 300 && p.h >= 120);
+        const largest = list.reduce(
+          (a, b) => (!a || b.h > a.h ? b : a),
+          undefined as (typeof list)[number] | undefined,
+        );
+        const pageHeight = document.documentElement.scrollHeight;
+        if (
+          !largest ||
+          pageHeight < innerHeight * 2 ||
+          list.reduce((h, p) => h + p.h, 0) < pageHeight * 0.55
+        )
+          return;
+        const initialHeight = innerHeight,
+          initialWidth = largest.w;
+        const slots = document.querySelectorAll("[data-cut-index]");
+        // A discovery pass lets lazy readers mount the first panels. Never run OCR at 25%.
+        if (
+          slots.length > 4 &&
+          document.querySelector("[data-cut-index]:empty")
+        ) {
+          meter.textContent = "Finding panels…";
+          jump(0);
+          if (!(await zoom(0.25))) return;
+          // Give the reader a chance to mount several panels without sending
+          // these tiny pixels to OCR. Image decoding can overlap the next zoom.
+          const firstCuts = Array.from(slots).filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          });
+          for (
+            let n = 0;
+            n < 6 &&
+            live() &&
+            firstCuts.some((el) => !el.querySelector("img,canvas"));
+            n++
+          )
+            await pause(40);
+          for (const el of firstCuts)
+            void el
+              .querySelector("img")
+              ?.decode()
+              .catch(() => {});
+          if (!live()) return;
+        }
+        const target = initialWidth >= 650 ? 0.67 : 0.75;
+        allowHalf = initialWidth >= 900;
+        if (!(await zoom(target))) {
+          if (live() && slots.length > 4 && innerHeight > initialHeight * 2)
+            throw Error("Could not set a readable zoom level.");
+          return;
+        }
+        if (
+          (innerHeight <= initialHeight * 1.08 && initialHeight < 1100) ||
+          largest.art.getBoundingClientRect().width > initialWidth * 1.25
+        ) {
+          await zoom(1);
+          return;
+        }
+        compacting = true;
+      };
+      const waitForPanels = async () => {
+        const emptyCuts = () =>
+          Array.from(document.querySelectorAll("[data-cut-index]")).some(
+            (el) => {
+              const r = el.getBoundingClientRect();
+              return (
+                r.bottom > 8 &&
+                r.top < innerHeight - 8 &&
+                r.height > 0 &&
+                !el.querySelector("img,canvas")
+              );
+            },
+          );
+        for (let n = 0; n < 30 && live() && emptyCuts(); n++) await pause(60);
+        if (!live() || emptyCuts()) return false;
+        const visible = Array.from(document.images).filter((img) => {
+          if (img.complete && img.naturalWidth) return false;
+          const b = img.getBoundingClientRect();
+          return (
+            b.top < innerHeight &&
+            b.bottom > 0 &&
+            b.width >= 140 &&
+            b.height >= 60
+          );
+        });
+        if (visible.length) {
+          await Promise.race([
+            Promise.allSettled(visible.map((img) => img.decode())),
+            pause(3000),
+          ]);
+          await draw();
+          if (
+            visible.some(
+              (img) => (!img.complete || !img.naturalWidth) && img.isConnected,
+            )
+          )
+            return false;
+        }
+        return live();
+      };
       const jobs: Promise<boolean>[] = [];
       const begin = performance.now();
       let y = 0,
@@ -887,24 +1150,19 @@ export default defineContentScript({
           return;
         }
         if (!live()) return;
+        await compact();
+        if (!live()) return;
         for (let i = 0; i < 500 && live() && ok; i++) {
           if (!(await gate())) break;
+          // Skip completed sections when resuming a long lazy-loaded reader.
+          const saved = intervals.find(
+            ([a, b]) => a <= y + 1 && b >= y + innerHeight,
+          );
+          if (saved) y = Math.max(y, Math.floor(saved[1] - innerHeight * 0.18));
           jump(y);
           await draw();
           if (!live()) break;
-          const visible = Array.from(document.images).filter((img) => {
-            if (img.complete && img.naturalWidth) return false;
-            const b = img.getBoundingClientRect();
-            return b.top < innerHeight && b.bottom > 0 && b.width > 48;
-          });
-          if (visible.length) {
-            await Promise.race([
-              Promise.allSettled(visible.map((img) => img.decode())),
-              pause(3000),
-            ]);
-            await draw();
-            if (visible.some((img) => !img.complete && img.isConnected)) break;
-          }
+          if (!(await waitForPanels())) break;
           if (!(await gate())) break;
           const height = document.documentElement.scrollHeight;
           const ratio = Math.min(1, (scrollY + innerHeight) / height);
@@ -915,12 +1173,16 @@ export default defineContentScript({
           status = meter.textContent =
             "Scanning · " +
             Math.min(99, Math.round(100 * ratio)) +
-            "%" +
+            "% · " +
+            blocks.length +
+            " bubbles" +
             (i > 1 && eta ? " · ~" + eta + "s" : "");
           let wake!: () => void;
           const ready = new Promise<void>((resolve) => (wake = resolve));
           captured = wake;
-          const job = scan(true).finally(wake);
+          const job = (
+            uncovered() === null ? Promise.resolve(true) : scan(true)
+          ).finally(wake);
           jobs.push(job);
           await ready;
           if (captured === wake) captured = undefined;
@@ -941,16 +1203,76 @@ export default defineContentScript({
               break;
             }
           }
-          const next = Math.round(scrollY + innerHeight * 0.82);
+          const previousHeight = innerHeight;
+          if (
+            compacting &&
+            allowHalf &&
+            largeKorean &&
+            poorFrames === 0 &&
+            i < 3
+          ) {
+            allowHalf = false;
+            await drain();
+            if (!live() || !ok) break;
+            if (!poorFrames) {
+              const nextPosition = bookmark();
+              if (await zoom(0.5)) {
+                nextPosition();
+                await draw();
+              }
+            }
+          }
+          if (compacting && poorFrames >= 2) {
+            await drain();
+            if (!live() || !ok) break;
+            const nextPosition = bookmark();
+            if (await zoom(1)) {
+              compacting = false;
+              nextPosition();
+              await draw();
+            }
+          }
+          const next = Math.round(
+            scrollY + Math.min(previousHeight, innerHeight) * 0.82,
+          );
           if (next <= y) break;
           y = next;
         }
         await drain();
+        if (complete && live() && retries.size) {
+          compacting = false;
+          const targets = [...retries].sort((a, b) => a - b);
+          if (await zoom(1)) {
+            let lastBottom = -1;
+            for (const center of targets) {
+              if (!(await gate())) break;
+              if (center < lastBottom - 75) continue;
+              jump(Math.max(0, center - innerHeight / 2));
+              await draw();
+              if (!(await waitForPanels())) {
+                complete = false;
+                break;
+              }
+              meter.textContent = "Checking small text…";
+              if (!(await scan(true, true))) {
+                complete = false;
+                break;
+              }
+              lastBottom = scrollY + innerHeight;
+            }
+          }
+        }
+      } catch (e) {
+        status = errorText(e);
+        complete = false;
       } finally {
         if (run === chapterId) {
+          cleanup = restore();
+          await cleanup;
+          if (run !== chapterId) return;
           chapter = false;
+          interrupted = !complete;
           close();
-          if (location.href === url) jump(origin);
           render();
           status = complete
             ? "Chapter ready · " + blocks.length + " bubbles"
@@ -999,15 +1321,17 @@ export default defineContentScript({
       if (
         ["start", "retry", "select", "resize", "chapter"].includes(msg.action)
       ) {
-        const changed = [
-          "lang",
-          "auto",
-          "to",
-          "reading",
-          "stopEnglish",
-          "series",
-          "speed",
-        ].some((k) => msg.options[k] !== options[k as keyof Options]);
+        const changed =
+          location.href !== url ||
+          [
+            "lang",
+            "auto",
+            "to",
+            "reading",
+            "stopEnglish",
+            "series",
+            "speed",
+          ].some((k) => msg.options[k] !== options[k as keyof Options]);
         const starting = !running;
         options = { ...defaults, ...msg.options };
         report.textContent = options.monitor ? metrics : "";
@@ -1023,8 +1347,10 @@ export default defineContentScript({
           msg.action === "start"
         )
           void resume();
-        if (msg.action === "chapter") void chapterScan();
-        else if (msg.action === "select") select();
+        if (msg.action === "chapter") {
+          if (changed) interrupted = false;
+          void chapterScan();
+        } else if (msg.action === "select") select();
         else if (msg.action === "resize" && !changed) render(true);
         else {
           cancelChapter();
@@ -1072,9 +1398,20 @@ export default defineContentScript({
       chrome.storage.onChanged.removeListener(settings);
     });
     function reset() {
-      if (!running || chapter) return;
-      invalidate();
-      schedule(240);
+      if (!running || chapter || changingZoom) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (!running || chapter || changingZoom || location.href !== url)
+          return;
+        revision++;
+        serial++;
+        show();
+        reflow();
+        if (resumeAfterResize && !document.hidden) {
+          resumeAfterResize = false;
+          void chapterScan(true);
+        } else schedule(60);
+      }, 140);
     }
     // A local retry for a missed bubble on a comic image.
     ctx.addEventListener(document, "dblclick", (event) => {
@@ -1156,7 +1493,11 @@ export default defineContentScript({
       true,
     );
     ctx.addEventListener(window, "resize", () => {
-      cancelChapter();
+      if (changingZoom) return;
+      if (chapter) {
+        resumeAfterResize = true;
+        cancelChapter();
+      }
       reset();
     });
     ctx.addEventListener(window, "focus", () => {
@@ -1216,7 +1557,15 @@ export default defineContentScript({
       },
       true,
     );
-    ctx.addEventListener(window, "wheel", cancelChapter, true);
+    ctx.addEventListener(
+      window,
+      "wheel",
+      (e) => {
+        if (!(e as WheelEvent).ctrlKey) cancelChapter();
+      },
+      true,
+    );
+    ctx.addEventListener(window, "pagehide", () => cancelChapter());
     ctx.addEventListener(window, "touchstart", cancelChapter, true);
     const restore = () => {
       alt = false;

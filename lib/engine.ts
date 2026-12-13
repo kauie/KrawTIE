@@ -219,6 +219,9 @@ async function refine(
     c.filter =
       (background(canvas.getContext("2d")!, a).dark ? "invert(1) " : "") +
       "grayscale(1) contrast(1.5)";
+    c.imageSmoothingQuality = "high";
+    // Smooth isolated speckles on enlarged, weak text before the second pass.
+    if (a.score < 0.65 && scale >= 2.5) c.filter += " blur(0.45px)";
     c.drawImage(canvas, x, y, w, h, 0, 0, crop.width, crop.height);
     const candidates = await recognize(
       crop,
@@ -321,7 +324,7 @@ export async function processFrame(
   if (o.auto && !choices.includes(lang) && choices.length) lang = choices[0];
   if (!has(ids(lang, o.to), stored))
     throw Error("Open KrawTIE settings and install the selected languages.");
-  const manual = !!frame.area && !frame.strip;
+  const manual = !!frame.area && !frame.strip && !frame.band;
   if (
     !preview &&
     !translator &&
@@ -478,6 +481,7 @@ export async function processFrame(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "source-over";
   }
+  const dropped = partial.has(lines);
   // Recover dropped detections without replacing already readable lines.
   if (
     partial.has(lines) &&
@@ -573,8 +577,33 @@ export async function processFrame(
       });
     }
   }
+  // Only flag plausible dialogue. Thin strokes and texture in the artwork
+  // can produce low-scoring single-symbol detections on almost every panel.
+  const retryCenters = frame.compactScan
+    ? lines
+        .filter(
+          (l) =>
+            l.score >= 0.25 &&
+            (l.score < 0.8 || (Math.min(l.w, l.h) < 13 && l.score < 0.95)) &&
+            (lang === "ko" ? /[가-힣]/ : /[ぁ-ヿ一-鿿]/).test(l.text),
+        )
+        .map((l) => area.y + ((l.y + l.h / 2) * area.h) / canvas.height)
+    : undefined;
   return {
     blocks,
+    retryCenters,
+    largeKorean:
+      !!frame.compactScan &&
+      blocks.length > 0 &&
+      blocks.every((b) => b.source === "ko") &&
+      !dropped &&
+      lines.length > 0 &&
+      lines.every((l) => l.score > 0.94 && Math.min(l.w, l.h) >= 21),
+    retryAtFull:
+      frame.compactScan &&
+      (dropped ||
+        blocks.some((b) => (b.score ?? 1) < 0.86) ||
+        !!retryCenters?.length),
     hits,
     source: blocks.length ? lang : undefined,
     warning,

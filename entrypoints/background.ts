@@ -1,3 +1,4 @@
+import { changeZoom } from "../lib/zoom";
 import { defineBackground } from "wxt/utils/define-background";
 import {
   prefs,
@@ -89,15 +90,31 @@ export default defineBackground(() => {
     await active(tab);
     if (!(await tell(tab.id!, "valid", { token: msg.token })))
       throw Error("View changed.");
-    await chrome.storage.session.set({ lastShot: Date.now() });
     const view = await tell(tab.id!, "hide", { token: msg.token });
     if (!view) throw Error("View changed.");
     let image: string;
     try {
       await active(tab);
-      image = await chrome.tabs.captureVisibleTab(tab.windowId, {
-        format: "png",
-      });
+      for (let attempt = 0; ; attempt++) {
+        await chrome.storage.session.set({ lastShot: Date.now() });
+        try {
+          image = await chrome.tabs.captureVisibleTab(tab.windowId, {
+            format: "png",
+          });
+          break;
+        } catch (e) {
+          if (
+            attempt ||
+            !msg.chapter ||
+            !/MAX_CAPTURE_VISIBLE_TAB|quota/i.test(errorText(e))
+          )
+            throw e;
+          await new Promise((r) => setTimeout(r, 560));
+          await active(tab);
+          if (!(await tell(tab.id!, "valid", { token: msg.token })))
+            throw Error("View changed.");
+        }
+      }
     } finally {
       await tell(tab.id!, "show", { token: msg.token }).catch(() => {});
     }
@@ -157,6 +174,14 @@ export default defineBackground(() => {
     if (msg.to === "ocr" || sender.id !== chrome.runtime.id) return;
     const run = async () => {
       if (sender.tab?.id && sender.frameId === 0) {
+        if (msg.type === "chapterZoom" && sender.documentId) {
+          if (msg.target !== undefined) await active(sender.tab);
+          return changeZoom(
+            sender.tab.id,
+            sender.documentId + ":" + msg.run,
+            msg.target,
+          );
+        }
         if (msg.type === "positionKey" && sender.url) {
           const digest = await crypto.subtle.digest(
             "SHA-256",
@@ -207,6 +232,24 @@ export default defineBackground(() => {
     };
     run().then(reply, (e) => reply({ error: errorText(e) }));
     return true;
+  });
+  // A busy or backgrounded reader may receive visibilitychange late.
+  // Release its temporary zoom even if the content script has gone away.
+  chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
+    const session = await chrome.storage.session.get(null);
+    for (const [key, lease] of Object.entries(session)) {
+      if (!key.startsWith("compact:")) continue;
+      const id = Number(key.slice(8));
+      if (id === tabId) continue;
+      const tab = await chrome.tabs.get(id).catch(() => undefined);
+      if (!tab || tab.windowId !== windowId || tab.active) continue;
+      const { owner } = lease as { owner: string };
+      void tell(id, "cancelChapter").catch(() => {});
+      void changeZoom(id, owner).catch(() => {});
+    }
+  });
+  chrome.tabs.onRemoved.addListener((id) => {
+    void chrome.storage.session.remove("compact:" + id);
   });
   chrome.commands.onCommand.addListener(async (action, tab) => {
     const target = tab?.id

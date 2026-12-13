@@ -41,8 +41,17 @@ export function discover(whole: boolean): Tile[] {
       (whole && (top - end > innerHeight * 0.72 || top < end - 16))
     )
       return [];
-    const height = Math.round(Math.max(540, Math.min(1500, r.width * 1.58)));
-    for (let offset = 0; offset < r.height; offset += height - 160) {
+    // Keep source pixels when the reader displays a large image at a small width.
+    const density = Math.max(1, nw / r.width);
+    const height = Math.max(
+      240,
+      Math.round(Math.min(Math.max(540, r.width * 1.58), 1500, 1600 / density)),
+    );
+    for (
+      let offset = 0;
+      offset < r.height;
+      offset += height - Math.min(160, Math.round(height * 0.2))
+    ) {
       out.push({
         art,
         url: img ? art.currentSrc : "",
@@ -79,7 +88,7 @@ export function pixels(t: Tile) {
   const nw = a instanceof HTMLImageElement ? a.naturalWidth : a.width,
     nh = a instanceof HTMLImageElement ? a.naturalHeight : a.height;
   const canvas = document.createElement("canvas");
-  const k = Math.min(2, nw / t.width, 1600 / Math.max(t.height, t.width));
+  const k = Math.min(nw / t.width, 1600 / Math.max(t.height, t.width));
   canvas.width = Math.round(t.width * k);
   canvas.height = Math.round(t.height * k);
   if (!canvas.width || !canvas.height) return;

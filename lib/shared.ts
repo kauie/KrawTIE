@@ -27,6 +27,7 @@ export type Options = {
   reading: boolean;
   stopEnglish: boolean;
   confidence: boolean;
+  compact: boolean;
   monitor: boolean;
   rememberPosition: boolean;
   series: string;
@@ -41,6 +42,7 @@ export const defaults: Options = {
   reading: false,
   stopEnglish: true,
   confidence: false,
+  compact: true,
   monitor: false,
   rememberPosition: false,
   series: "",
@@ -69,6 +71,8 @@ export type Frame = {
   height: number;
   area?: Rect;
   strip?: boolean;
+  compactScan?: boolean;
+  band?: boolean;
   locked?: boolean;
   dpr?: number;
   force?: boolean;
@@ -80,6 +84,9 @@ export type Frame = {
 export type Result = {
   blocks: Block[];
   workers?: number;
+  retryAtFull?: boolean;
+  retryCenters?: number[];
+  largeKorean?: boolean;
   elapsed: number;
   hits: number;
   warning?: string;
